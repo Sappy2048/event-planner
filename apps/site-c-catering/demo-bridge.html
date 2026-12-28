@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Coordinator connection</title>
+  <script type="module">
+    import { api } from "./js/api-client.js";
+    import { createCateringActions } from "./js/site-actions.js";
+    import { serveDemoBridge } from "./js/shared/demo-bridge.js";
+    import { readFaults } from "./js/shared/faults.js";
+    import { ORIGINS } from "./js/shared/config.js";
+    serveDemoBridge(createCateringActions({ api, getFaults: readFaults }), ORIGINS.coord);
+  </script>
+</head>
+<body></body>
+</html>

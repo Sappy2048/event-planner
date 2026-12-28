@@ -1,0 +1,11 @@
+/*
+  X-Content-Type-Options: nosniff
+
+/.well-known/*
+  Access-Control-Allow-Origin: *
+
+/*.json
+  Access-Control-Allow-Origin: *
+
+/runtime/*
+  Access-Control-Allow-Origin: *
