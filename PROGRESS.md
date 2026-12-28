@@ -19,7 +19,7 @@ event-planner/
     ├── src/
     │   ├── seed.js          # [Done]
     │   ├── validators.js    # [Done]
-    │   └── index.js         # [Pending]
+    │   └── index.js         # [Done]
     └── test/
         └── validators.test.js # [Pending]
 ```
@@ -60,6 +60,16 @@ event-planner/
   - Uses UTC-safe `YYYY-MM-DD` day-of-week parsing (`INVALID_DATE` if malformed).
   - For `hotSetupRequired` tiers: rejects Sunday deliveries before `750` (12:30 PM) with `SUNDAY_WINDOW_VIOLATION`, and Friday deliveries after `1230` (8:30 PM) with `FRIDAY_CUTOFF_VIOLATION`.
 
+### Step 4: Cloudflare Worker Handler (`api/src/index.js`)
+- **CORS middleware**: Reflects `Origin` for `http://localhost:*`, `http://127.0.0.1:*`, `https://*.pages.dev`, and any entries in `ALLOWED_ORIGINS`. Responds to `OPTIONS` preflight with `204`. Allows `Content-Type` and `X-Demo-Session`.
+- **Session scoping**: Reads `X-Demo-Session` (default `"default"`, sanitized to alphanumeric and hyphens) and keys KV as `${session}:ns:${ns}`.
+- **Lazy seeding**: Initializes missing KV keys on first read or mutation using `seed.js` factories.
+- **Routes** (for `:ns` in `venue`, `catering`, `coord`):
+  - `GET /state/:ns` → `200` with namespace JSON.
+  - `POST /book/:ns` → Idempotency check (`200` on duplicate `idempotencyKey`), validation (`409` on failure), sequential ID (`VEN-xxx`, `CAT-xxx`, `EVT-xxx`), persists with `status: "CONFIRMED"`, returns `201`.
+  - `PATCH /book/:ns/:id` → Merges updates, validates (`ignoreBookingId = id` for `venue`), `404` if missing, `409` on validation failure, returns `200`.
+  - `DELETE /book/:ns/:id` → Soft-deletes by setting `status: "CANCELLED"`, returns `200`.
+  - `POST /reset` → Resets all three namespaces for the session in parallel (`Promise.all`), returns `200` with `{ reset: true, session }`.
+
 ## Next Steps
-1. **Step 4:** Create `api/src/index.js` with CORS, `X-Demo-Session` scoping, lazy seeding, and CRUD + reset routes.
-2. **Step 5:** Create `api/test/validators.test.js` using `node:test` and `node:assert/strict`, then run `npm test` inside `api/`.
+1. **Step 5:** Create `api/test/validators.test.js` using `node:test` and `node:assert/strict`, then run `npm test` inside `api/`.
