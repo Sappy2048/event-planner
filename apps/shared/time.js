@@ -31,3 +31,11 @@ export function longDate(date) {
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 export const shortDate = (date) => longDate(date).replace(/^(\w{3})\w*/, "$1").replace(/ (\w{3})\w*$/, " $1");
+
+/** "2–5 PM", or "10 AM – 1 PM" when the halves differ. */
+export function shortRange(a, b) {
+  // The invisible joiners stop a line from breaking inside the range.
+  const brief = (m) => clock(m).replace(":00", "").replace(" ", "\u00a0");
+  const [from, to] = [brief(a), brief(b)];
+  return from.slice(-2) === to.slice(-2) ? `${from.slice(0, -3)}\u2060–\u2060${to}` : `${from} – ${to}`;
+}

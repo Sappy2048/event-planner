@@ -4,57 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Event Coordinator</title>
-  <meta name="description" content="Plan, move or cancel an event across a venue and a caterer from one request.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230d5c56'/><path d='M4 5h8M4 8h8M4 11h5' stroke='white' stroke-width='1.6'/></svg>">
+  <meta name="description" content="Say what you're planning, see it, and book the room and the food together.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='8' fill='%23f58a1f'/><circle cx='8' cy='8' r='4' fill='%23ffc42e'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,300..800&display=swap">
+  <link rel="stylesheet" href="js/shared/scene.css">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
-  <header class="top">
-    <h1>Event Coordinator</h1>
-    <div class="top-tools">
-      <div class="switch" role="group" aria-label="How requests are read">
-        <button type="button" id="mode-demo" aria-pressed="true">Demo</button>
-        <button type="button" id="mode-live" aria-pressed="false">Live AI</button>
+  <main>
+    <div id="stage" class="stage"></div>
+    <div id="petals" aria-hidden="true"></div>
+    <p id="banner" class="banner" role="alert" hidden></p>
+
+    <section id="say" class="say" tabindex="-1" aria-live="polite"></section>
+
+    <form id="ask">
+      <label for="prompt" id="prompt-label" class="unseen">What should change?</label>
+      <div class="bar">
+        <textarea id="prompt" rows="1" maxlength="500" required></textarea>
+        <button type="submit" id="send" aria-label="Find a plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
       </div>
-      <button type="button" id="reset" class="quiet">Reset demo</button>
+      <div id="presets" class="presets"></div>
+    </form>
+  </main>
+
+  <nav id="shelf" class="shelf" aria-label="Your events"></nav>
+
+  <footer>
+    <div id="vendors" class="vendors"></div>
+    <div class="foot">
+      <p>Demo mode: your words are read by fixed patterns, not AI, and it's always Thursday 14 January, 6 PM.</p>
+      <button type="button" id="live">Live AI</button>
+      <button type="button" id="reset">Start over</button>
     </div>
-  </header>
-
-  <div class="layout">
-    <aside>
-      <section aria-labelledby="events-title">
-        <h2 id="events-title">My events</h2>
-        <div id="events"></div>
-        <button type="button" id="new-event" class="wide">+ Plan new event</button>
-      </section>
-      <section aria-labelledby="vendors-title">
-        <h2 id="vendors-title">Vendors</h2>
-        <div id="vendors"></div>
-      </section>
-    </aside>
-
-    <main>
-      <p id="banner" class="banner" role="alert" hidden></p>
-      <section id="context"></section>
-      <form id="ask">
-        <label for="prompt" id="prompt-label">What do you need?</label>
-        <textarea id="prompt" rows="3" maxlength="500" required></textarea>
-        <div class="ask-row">
-          <p class="fine">Demo mode reads requests with fixed patterns, not AI. Its clock is set to Thursday 14 January 2027, 6:00 PM.</p>
-          <button type="submit" id="send" class="primary">Find a plan</button>
-        </div>
-      </form>
-      <div id="presets" class="presets" role="group" aria-label="Example requests"></div>
-      <section id="steps" class="steps" aria-live="polite" hidden></section>
-      <section id="card" tabindex="-1" hidden></section>
-    </main>
-  </div>
+  </footer>
 
   <dialog id="live-dialog" aria-labelledby="live-title">
-    <h2 id="live-title">Live AI isn't connected yet</h2>
-    <p>It will run the agent network in your browser with your own AI key. Until then, demo mode uses the same vendors, prices and bookings.</p>
-    <form method="dialog"><button class="primary">Stay in demo mode</button></form>
+    <h2 id="live-title">Live AI is coming</h2>
+    <p>It will run in your browser with your own AI key. For now, the demo uses the same rooms, prices and bookings.</p>
+    <form method="dialog"><button class="go">Okay</button></form>
   </dialog>
 </body>
 </html>

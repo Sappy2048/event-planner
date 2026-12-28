@@ -1,78 +1,77 @@
-// The cards that stop for the visitor's decision. Nothing is written until one of the
-// buttons here is pressed. Prices and rules come ready-made from proposal-parser.js.
+// What the page says when it needs a decision. Nothing is written until the main button
+// here is pressed. The words and prices come ready-made from proposal-parser.js.
 import { h } from "../shared/dom.js";
-import { inr, longDate, timeRange } from "../shared/time.js";
-import { VENDORS, planView } from "../proposal-parser.js";
+import { drawScene } from "../shared/scene.js";
+import { inr, longDate, shortRange } from "../shared/time.js";
+import { VENDORS, food, planView, weekday } from "../proposal-parser.js";
 
-const tone = (vendor) => ({ "--tone": VENDORS[vendor].tone });
-const button = (label, onclick, className) => h("button", { type: "button", class: className, onclick }, label);
-const notes = (list) => list.length > 0 && h("ul", { class: "notes" }, list.map((text) => h("li", {}, text)));
-const heading = (title, sub) => h("header", {}, h("h2", {}, title), sub && h("p", {}, sub));
+const go = (label, onclick, more = "") => h("button", { type: "button", class: `go ${more}`, onclick }, label);
+const link = (label, onclick) => h("button", { type: "button", class: "link", onclick }, label);
+export const spoken = (parts) => h("p", { class: "line" }, parts.map((p) => (p.changed ? h("mark", {}, p.text) : p.text)));
 
-function vendorRow({ vendor, what, items }) {
-  return h("div", { class: "row", style: tone(vendor) },
-    h("p", { class: "who" }, VENDORS[vendor].name),
-    h("h3", {}, what),
-    h("div", { class: "lines" }, items.map((i) => h("div", {}, h("span", {}, i.label), h("span", { class: "num" }, inr(i.amountInr))))));
+function why(title, bills, notes, steps) {
+  return h("details", { class: "why" }, h("summary", {}, title), h("div", {},
+    bills.map((b) => [h("h2", {}, VENDORS[b.vendor].name), b.items.map((i) => h("div", { class: "item" }, h("span", {}, i.label), h("span", {}, inr(i.amountInr))))]),
+    notes.length > 0 && [h("h2", {}, "How the rules apply"), h("ul", {}, notes.map((n) => h("li", {}, n)))],
+    steps?.length > 0 && [h("h2", {}, "What was checked"), h("ul", {}, steps.map((s) => h("li", {}, `${s.label}. ${s.outcome}.`)))]));
 }
 
-function planCard({ plan, index }, on) {
+function planCard({ plan, index, steps, name: typedName }, on) {
   const view = planView(plan, index);
-  if (view.noChange) {
-    return h("div", { class: "card" }, heading("Nothing would change", "Your event already matches that request."), h("div", { class: "actions" }, button("Close", on.dismiss)));
-  }
-  const isChange = !!plan.request.event;
-  const name = !isChange && h("input", { id: "event-name", maxlength: 80, value: plan.request.eventName });
-  return h("div", { class: "card" },
-    heading(view.title, view.subtitle),
-    view.choices.length > 1 && h("div", { class: "options", role: "group", "aria-label": "Options" }, view.choices.map((c, i) =>
-      h("button", { type: "button", "aria-pressed": String(i === index), onclick: () => on.choose(i) }, h("b", {}, `${c.name}, ${c.total}`), h("span", {}, c.title)))),
-    view.rows && h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, h("span", {}, "")), h("th", { scope: "col" }, "Now"), h("th", { scope: "col" }, "After"))),
-      h("tbody", {}, view.rows.map((r) => h("tr", {}, h("th", { scope: "row" }, r.label), h("td", {}, r.before), h("td", { class: r.changed && "changed" }, r.after))))),
-    view.vendors.map(vendorRow),
-    notes(view.notes),
-    h("div", { class: "total" }, h("div", {}, h("b", { class: "num" }, view.total), view.delta && h("p", { class: "fine" }, view.delta)), h("span", {}, view.headroom)),
-    name && h("div", { class: "field" }, h("label", { for: "event-name" }, "Event name"), name),
-    h("div", { class: "actions" },
-      button(isChange ? "Approve and update all" : "Confirm and book all", () => on.approve(name ? name.value.trim() || "New Event" : plan.request.eventName), "primary"),
-      button(isChange ? "Keep original event" : "Adjust request", isChange ? on.dismiss : on.adjust)));
+  const change = !!plan.request.event;
+  if (view.unchanged) return [h("h1", {}, "It's already like that."), h("div", { class: "doors" }, go("Okay", on.dismiss))];
+  const name = !change && h("input", { id: "event-name", maxlength: 60, value: typedName ?? plan.request.eventName, "aria-label": "Event name", oninput: (e) => on.rename(e.target.value) });
+  return [
+    h("h1", {}, view.title),
+    spoken(view.parts),
+    view.before && h("p", { class: "quiet" }, view.before),
+    view.heads.map((t) => h("p", { class: "quiet" }, t)),
+    view.choices.length > 1 && h("div", { class: "choices", role: "group", "aria-label": "Options" }, view.choices.map((c, i) =>
+      h("button", { type: "button", "aria-pressed": String(i === index), onclick: () => on.choose(i) }, c.name, h("span", {}, c.total)))),
+    name && h("div", { class: "named" }, name),
+    h("div", { class: "doors deal" },
+      h("div", {}, h("p", { class: "price" }, view.total), view.money && h("p", { class: "quiet" }, view.money)),
+      go(change ? "Make the change" : "Book it", () => on.approve(name ? name.value.trim() || "New Event" : plan.request.eventName)),
+      link(change ? "Keep it as it was" : "Change something", change ? on.dismiss : on.adjust)),
+    why("Why this price", view.bills, view.notes, steps),
+  ];
 }
 
-function conflictCard({ plan }, on) {
+function conflictCard({ plan, steps }, on) {
   const { request, blockers, offers } = plan;
-  return h("div", { class: "card bad" },
-    heading("This can't be booked as asked", `${longDate(request.date)}, ${timeRange(request.startMin, request.endMin)}, ${request.headcount} guests. Nothing has been changed.`),
-    blockers.map((b) => h("div", { class: "row", style: tone(b.vendor) }, h("p", { class: "who" }, VENDORS[b.vendor].name), h("p", {}, b.text))),
-    offers.length > 0 && h("div", { class: "offers" }, h("h3", {}, "What would work"), offers.map((o) =>
-      h("button", { type: "button", onclick: () => on.tryRequest(o.request) }, h("b", {}, o.label), h("span", {}, o.detail)))),
-    h("div", { class: "actions" }, button("Change my request", on.adjust)));
+  return [
+    h("h1", {}, `${weekday(request.date)} won't work like that.`),
+    blockers.map((b) => h("p", { class: "line" }, b.text)),
+    offers.length > 0 && [
+      h("p", { class: "quiet" }, "These would:"),
+      h("div", { class: "offers" }, offers.map((o) => h("button", { type: "button", onclick: () => on.tryRequest(o.request) },
+        h("span", { class: "pic" }, drawScene({ ...o.picture, title: request.eventName, still: true })), h("b", {}, o.label), h("span", {}, `${[o.room, food(o.picture.tierId, o.menu)].filter(Boolean).join(" with ")}, ${inr(o.totalInr)}`)))),
+    ],
+    h("div", { class: "doors" }, link("Change what I asked for", on.adjust)),
+    why("What was checked", [], [], steps),
+  ];
 }
 
 function cancelCard({ event, lines }, on) {
-  const refund = lines.reduce((n, l) => n + l.refundInr, 0);
-  const fee = lines.reduce((n, l) => n + l.feeInr, 0);
-  return h("div", { class: "card bad" },
-    heading(`Cancel ${event.eventName}?`, "Nothing is cancelled until you confirm."),
-    lines.map((l) => h("div", { class: "row", style: tone(l.vendor) },
-      h("p", { class: "who" }, VENDORS[l.vendor].name), h("p", { class: "fine" }, l.note),
-      h("div", { class: "lines" },
-        h("div", {}, h("span", {}, "You lose"), h("span", { class: "num" }, inr(l.feeInr))),
-        h("div", {}, h("span", {}, "You get back"), h("span", { class: "num" }, inr(l.refundInr)))))),
-    h("div", { class: "total" }, h("div", {}, h("b", { class: "num" }, `${inr(refund)} back`)), h("span", {}, `${inr(fee)} in fees`)),
-    h("div", { class: "actions" }, button("Cancel this event", on.confirmCancel, "danger"), button("Keep it", on.dismiss)));
+  const refund = lines.reduce((n, l) => n + l.refundInr, 0), fee = lines.reduce((n, l) => n + l.feeInr, 0);
+  return [
+    h("h1", {}, `Cancel ${event.eventName}?`),
+    h("p", { class: "line" }, fee ? `You get ${inr(refund)} back. ${inr(fee)} goes in fees.` : `You get all ${inr(refund)} back.`),
+    lines.map((l) => h("p", { class: "quiet" }, `${VENDORS[l.vendor].name}: ${inr(l.refundInr)} back. ${l.note}.`)),
+    h("div", { class: "doors" }, go("Cancel the event", on.confirmCancel, "stop"), link("Keep it", on.dismiss)),
+  ];
 }
 
 function doneCard({ title, event, links }, on) {
-  return h("div", { class: "card good" },
-    heading(title, `${event.eventName} is saved as ${event.id}.`),
-    links.map((l) => h("div", { class: "row", style: tone(l.vendor) },
-      h("p", { class: "who" }, `${VENDORS[l.vendor].name}, ${l.id}`),
-      h("a", { href: l.href, target: "_blank", rel: "noopener" }, `Check it on the ${VENDORS[l.vendor].kind.toLowerCase()} site ↗`))),
-    h("div", { class: "actions" }, button("Done", on.dismiss)));
+  return [
+    h("h1", {}, title),
+    h("p", { class: "line" }, event.status === "CANCELLED" ? `${event.eventName} is off.` : `${longDate(event.date)}, ${shortRange(event.startMin, event.endMin)}. See you there.`),
+    h("p", { class: "quiet" }, "Check it yourself: ", links.map((l, i) => [i > 0 && ", ", h("a", { href: l.href, target: "_blank", rel: "noopener" }, `${VENDORS[l.vendor].kind} ${l.id} ↗`)])),
+    h("div", { class: "doors" }, go("Done", on.dismiss)),
+  ];
 }
 
-const messageCard = ({ title, text }, on) => h("div", { class: "card bad" }, heading(title), h("p", {}, text), h("div", { class: "actions" }, button("Close", on.dismiss)));
+const messageCard = ({ title, text }, on) => [h("h1", {}, title), h("p", { class: "line" }, text), h("div", { class: "doors" }, go("Okay", on.dismiss))];
 
 const CARDS = { plan: planCard, conflict: conflictCard, cancel: cancelCard, done: doneCard, message: messageCard };
-export const renderCard = (card, on) => CARDS[card.type](card, on);
+export const renderCard = (card, on) => CARDS[card.type](card, on).flat(3).filter(Boolean);

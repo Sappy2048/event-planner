@@ -4,52 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MetroSpace Venues</title>
-  <meta name="description" content="Three event rooms in one building, with live availability and published rules.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%2316244d'/><path d='M3 13V4h10v9M8 13V8' stroke='%23ffd23f' stroke-width='1.8' fill='none'/></svg>">
+  <meta name="description" content="Three event rooms in one building. Pick one, fill it, book it.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%230f6b63'/><path d='M3 13V4h10v9M8 13V8' stroke='%23ffc42e' stroke-width='1.8' fill='none'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,300..800&display=swap">
+  <link rel="stylesheet" href="js/shared/scene.css">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/ui.js"></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="#rooms">MetroSpace Venues</a>
-    <nav aria-label="Sections"><a href="#calendar">Availability</a><a href="#book">Book</a><a href="#rules">Rules</a><a href="#ledger">Bookings</a></nav>
+  <header class="hero">
+    <div id="picture" class="picture"></div>
+    <div class="over"><p class="brand">MetroSpace Venues</p><nav aria-label="Sections"><a href="#days">What's on</a><a href="#rules">House rules</a><a href="#ledger">Bookings</a></nav></div>
   </header>
-  <p id="offline" class="offline" role="alert" hidden>Can't reach the booking server, so this page may be out of date.</p>
+  <p id="offline" class="offline" role="alert" hidden>Can't reach the bookings, so this page may be out of date.</p>
+
   <main>
-    <section id="rooms" class="hero">
-      <h1>Three rooms, up to 100 guests</h1>
-      <div id="room-list" class="rooms"></div>
+    <section class="pick">
+      <div class="room">
+        <div id="rooms" class="rooms" role="group" aria-label="Room"></div>
+        <h1 id="room-name"></h1>
+        <p id="room-blurb" class="blurb"></p>
+      </div>
+      <form id="booking">
+        <label class="guests" for="guests"><output id="guest-count"></output> people</label>
+        <input type="range" id="guests" min="5" max="100" value="40">
+        <p id="room-limit" class="small"></p>
+        <div id="dates" class="pills" role="group" aria-label="Day"></div>
+        <div id="starts" class="pills times" role="group" aria-label="Start time, for 3 hours"></div>
+        <div id="quote" aria-live="polite"></div>
+      </form>
     </section>
-    <section id="calendar">
-      <h2>Availability, 15 to 17 January</h2>
-      <p class="key"><span class="k-booked"></span>Booked <span class="k-gap"></span>60-minute gap <span class="k-open"></span>Open</p>
+
+    <section id="days">
+      <h2>What's on</h2>
       <div id="grid"></div>
     </section>
-    <section id="book" class="split">
-      <div>
-        <h2>Book a room</h2>
-        <form id="booking">
-          <label>Event name<input name="eventName" maxlength="80" required></label>
-          <label>Room<select name="roomId" id="room-select"></select></label>
-          <label>Date<input type="date" name="date" value="2027-01-17" min="2027-01-15" required></label>
-          <label>Guests<input type="number" name="headcount" min="1" value="40" required></label>
-          <label>From<input type="time" name="start" value="14:00" step="900" required></label>
-          <label>To<input type="time" name="end" value="17:00" step="900" required></label>
-          <button type="submit">Check price</button>
-        </form>
-        <div id="quote" class="quote" aria-live="polite"></div>
-      </div>
-      <div id="rules">
-        <h2>House rules</h2>
-        <dl id="policies"></dl>
-      </div>
+
+    <section id="rules">
+      <h2>House rules</h2>
+      <dl id="policies"></dl>
     </section>
+
     <section id="ledger">
       <h2>Bookings</h2>
-      <div class="scroll" id="bookings" tabindex="0" role="region" aria-label="Bookings table"></div>
+      <div id="bookings"></div>
     </section>
-    <details class="faults"><summary>Test faults</summary><p>For demonstrating how the coordinator copes when a vendor misbehaves.</p><div id="faults"></div></details>
+
+    <details class="faults"><summary>Test faults</summary><p>Make this site misbehave, to show how the coordinator copes.</p><div id="faults"></div></details>
   </main>
-  <footer>A fictional venue, made for a demonstration.</footer>
+  <footer>MetroSpace is a made-up venue for a demonstration.</footer>
 </body>
 </html>

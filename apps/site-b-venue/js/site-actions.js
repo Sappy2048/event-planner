@@ -3,7 +3,7 @@
 // the outcome is unknown.
 import { validateVenueBooking } from "./shared/validators.js";
 import { ApiRefusal } from "./shared/state-api.js";
-import { isDate, isMinute, inr } from "./shared/time.js";
+import { isDate, isMinute, inr, longDate, clock } from "./shared/time.js";
 import { withFaults, NO_FAULTS } from "./shared/faults.js";
 import { quoteRoom, quoteCancel, ROOM_DETAILS, POLICY_TEXT, SLOT_MINUTES } from "./policies.js";
 
@@ -15,6 +15,16 @@ function badInput({ date, startMin, endMin, headcount }) {
   if (endMin - startMin > SLOT_MINUTES) return "Rooms are let for up to 3 hours at a time.";
   if (!Number.isInteger(headcount) || headcount < 1) return "Give the headcount as a whole number.";
   return null;
+}
+/** The API's reasons, reworded for people. */
+function explain(check, state, { roomId, date, headcount }) {
+  const room = state.rooms.find((r) => r.id === roomId);
+  if (check.error === "CAPACITY_EXCEEDED") return `${room.name} holds ${room.maxGuests} people at most, not ${headcount}.`;
+  if (check.error === "SLOT_BUFFER_CONFLICT") {
+    const busy = state.bookings.filter((b) => b.status === "CONFIRMED" && b.roomId === roomId && b.date === date).map((b) => `${clock(b.startMin)} to ${clock(b.endMin)}`);
+    return `${room.name} is booked ${busy.join(" and ")} on ${longDate(date)}, and needs an hour clear either side.`;
+  }
+  return check.message;
 }
 const pick = ({ roomId, date, startMin, endMin, headcount }) => ({ roomId, date, startMin, endMin, headcount });
 
@@ -38,7 +48,7 @@ export function createVenueActions({ api, getFaults = () => NO_FAULTS }) {
     const existing = existingId ? state.bookings.find((b) => b.id === existingId) : null;
     if (existingId && existing?.status !== "CONFIRMED") return no(`There is no confirmed booking ${existingId}.`);
     const check = validateVenueBooking(state, args, existingId);
-    if (!check.ok) return no(check.message, { code: check.error });
+    if (!check.ok) return no(explain(check, state, args), { code: check.error });
     return { ok: true, existing, ...quoteRoom(state, args, existing) };
   }
 
@@ -51,7 +61,7 @@ export function createVenueActions({ api, getFaults = () => NO_FAULTS }) {
         ok: true,
         rooms: state.rooms.map((room) => {
           const check = validateVenueBooking(state, { ...args, roomId: room.id }, ignoreBookingId);
-          return { id: room.id, name: room.name, maxGuests: room.maxGuests, semiCovered: !!ROOM_DETAILS[room.id]?.semiCovered, available: check.ok, code: check.error, reason: check.message };
+          return { id: room.id, name: room.name, maxGuests: room.maxGuests, semiCovered: !!ROOM_DETAILS[room.id]?.semiCovered, available: check.ok, code: check.error, reason: check.ok ? undefined : explain(check, state, { ...args, roomId: room.id }) };
         }),
       };
     },

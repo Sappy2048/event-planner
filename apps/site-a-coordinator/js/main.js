@@ -5,10 +5,10 @@ import { createStore } from "./state.js";
 import { createCoordApi } from "./api-client.js";
 import { createVendorClient } from "./vendor-client.js";
 import { createRuntime } from "./runtime-bridge.js";
-import { PRESETS } from "./demo-router.js";
+import { PRESETS, peek } from "./demo-router.js";
 import { commitPlan, quoteCancellation, commitCancellation } from "./bookings.js";
 import { renderCard } from "./ui/confirmation-card.js";
-import { renderEvents, renderVendors, renderContext, renderPresets, renderSteps } from "./ui/dashboard.js";
+import { pictureFor, renderStage, renderResting, renderShelf, renderPresets, renderVendors, petals } from "./ui/dashboard.js";
 
 const session = getSession();
 const coordApi = createCoordApi(session);
@@ -18,7 +18,7 @@ const links = { venue: siteUrl("venue", session), catering: siteUrl("catering", 
 
 const store = createStore({
   events: [], selectedId: null, details: null, needs: { venue: true, catering: true },
-  busy: false, canStop: false, steps: [], card: null, banner: "",
+  looks: {}, typed: {}, eventName: null, busy: false, canStop: false, steps: [], card: null, banner: "",
 });
 const selected = () => store.get().events.find((e) => e.id === store.get().selectedId) ?? null;
 let stopper = null;
@@ -38,7 +38,7 @@ async function work(job, { canStop = false } = {}) {
     await job(stopper.signal);
   } catch (error) {
     const stopped = error.name === "AbortError";
-    store.set({ card: { type: "message", title: stopped ? "Stopped" : "That didn't work", text: stopped ? "Nothing was booked or changed." : error.message } });
+    store.set({ card: { type: "message", title: stopped ? "Stopped." : "That didn't work.", text: stopped ? "Nothing was booked or changed." : error.message } });
   } finally {
     store.set({ busy: false, canStop: false });
   }
@@ -49,7 +49,7 @@ async function loadEvents() {
     const { events } = await coordApi.getState();
     store.set({ events, banner: "" });
   } catch {
-    store.set({ banner: "Can't reach the booking server. If you're running this locally, start it with: node scripts/dev.mjs" });
+    store.set({ banner: "Can't reach the bookings. If you're running this yourself, start it with: node scripts/dev.mjs" });
   }
 }
 
@@ -62,30 +62,39 @@ async function loadDetails(event) {
   return { booking: venue?.booking, roomName: venue?.roomName, order: catering?.order, tierName: catering?.tierName };
 }
 
+/** Find out which room and menu each event has, for the small pictures. */
+async function loadLooks() {
+  const looks = {};
+  await Promise.all(store.get().events.map(async (event) => {
+    const details = await loadDetails(event).catch(() => null);
+    if (details) looks[event.id] = { roomId: details.booking?.roomId ?? "open", tierId: details.order?.tierId };
+  }));
+  store.set({ looks });
+}
+
 async function select(id) {
-  store.set({ selectedId: id, details: null, card: null, steps: [] });
-  const event = selected();
-  if (!event) return;
-  // The summary is extra: planning asks again and reports any real problem.
-  const details = await loadDetails(event).catch(() => null);
-  if (store.get().selectedId === id) store.set({ details });
+  const event = store.get().events.find((e) => e.id === id);
+  // The words are extra: planning asks the vendors again and reports any real problem.
+  const details = event ? await loadDetails(event).catch(() => null) : null;
+  $("#prompt").value = "";
+  store.set({ selectedId: id, details, card: null, steps: [], typed: {} });
 }
 
 const planFor = (request) => work(async (signal) => {
   if (request.event) request = { ...request, current: await loadDetails(request.event) };
   const plan = await runtime.plan(request, { signal, onStep });
-  store.set({ card: { type: plan.kind, plan, index: 0 } });
+  store.set({ typed: {}, eventName: request.eventName, card: { type: plan.kind, plan, index: 0, steps: store.get().steps } });
 }, { canStop: true });
 
 function submit(text) {
   const event = selected();
   const say = (title, message) => store.set({ steps: [], card: { type: "message", title, text: message } });
-  if (event?.status === "CANCELLED") return say("This event is cancelled", "Plan a new event, or reset the demo to bring it back.");
+  if (event?.status === "CANCELLED") return say("This one was cancelled.", "Plan something new, or start over to bring it back.");
   const { needs } = store.get();
-  if (!event && !needs.venue && !needs.catering) return say("Choose a vendor", "Turn on the venue, the caterer or both.");
+  if (!event && !needs.venue && !needs.catering) return say("Room, food, or both?", "Turn on at least one of them.");
   const answer = runtime.read(text, event);
   if (answer.cancel) return actions.startCancel();
-  if (answer.missing) return say("A bit more detail", answer.missing);
+  if (answer.missing) return say("Tell me a little more.", answer.missing);
   planFor(event ? answer.request : { ...answer.request, needs });
 }
 
@@ -95,14 +104,16 @@ const actions = {
   stop: () => stopper?.abort(),
   dismiss: () => store.set({ card: null, steps: [] }),
   adjust: () => { store.set({ card: null, steps: [] }); $("#prompt").focus(); },
-  choose: (index) => store.set({ card: { ...store.get().card, index } }),
+  rename: (eventName) => store.set({ eventName }),
+  async startNew() { $("#petals").replaceChildren(); await select(null); $("#prompt").focus(); },
+  choose: (index) => store.set({ card: { ...store.get().card, index, name: store.get().eventName } }),
   tryRequest: planFor,
   async preset(preset) {
     if (preset.on === "new") await select(null);
     else {
       const { events } = store.get();
       const target = selected()?.status === "CONFIRMED" ? selected() : events.find((e) => e.status === "CONFIRMED");
-      if (!target) return store.set({ card: { type: "message", title: "No event to move", text: "Reset the demo to bring back the sample workshop." } });
+      if (!target) return store.set({ card: { type: "message", title: "There's nothing to move.", text: "Start over to bring back the sample workshop." } });
       if (target.id !== store.get().selectedId) await select(target.id);
     }
     $("#prompt").value = preset.text;
@@ -117,12 +128,12 @@ const actions = {
   }, { canStop: true }),
   confirmCancel() {
     const { event, lines } = store.get().card;
-    finish((tools) => commitCancellation(event, lines, tools), "Event cancelled");
+    finish((tools) => commitCancellation(event, lines, tools), "It's cancelled.");
   },
   approve(eventName) {
     const { plan, index } = store.get().card;
     const key = crypto.randomUUID();
-    finish((tools) => commitPlan({ request: plan.request, option: plan.options[index], eventName, key }, tools), plan.request.event ? "Event updated" : "Event booked");
+    finish((tools) => commitPlan({ request: plan.request, option: plan.options[index], eventName, key }, tools), plan.request.event ? "All moved." : "It's booked.");
   },
 };
 
@@ -130,9 +141,11 @@ const actions = {
 const finish = (commit, title) => work(async () => {
   const result = await commit({ ...runtime.tools(null, onStep), coordApi });
   await loadEvents();
-  if (!result.ok) return store.set({ card: { type: "message", title: "The booking didn't complete", text: result.text } });
+  if (!result.ok) return store.set({ card: { type: "message", title: "That didn't go through.", text: result.text } });
   const { event } = result;
   await select(event.id);
+  await loadLooks();
+  if (event.status === "CONFIRMED") petals();
   store.set({
     card: {
       type: "done", title, event,
@@ -141,48 +154,51 @@ const finish = (commit, title) => work(async () => {
   });
 });
 
-const draw = (node, content) => node.replaceChildren(...[content].flat());
+const draw = (node, content) => node.replaceChildren(...content);
 store.subscribe((state, before) => {
   const changed = (...keys) => keys.some((k) => state[k] !== before[k]);
-  if (changed("events", "selectedId", "busy")) draw($("#events"), renderEvents(state, actions));
-  if (changed("needs", "selectedId", "busy")) draw($("#vendors"), renderVendors(state, links, actions));
-  if (changed("events", "selectedId", "details", "busy")) draw($("#context"), renderContext(state, actions));
-  if (changed("busy")) {
-    draw($("#presets"), renderPresets(PRESETS, state, actions));
-    for (const id of ["send", "reset", "new-event"]) $(`#${id}`).disabled = state.busy;
+  const { card, busy } = state;
+  if (!busy) renderStage(pictureFor(state));
+  if (changed("events", "selectedId", "details", "card", "busy", "steps")) {
+    // Pressing a button in the decision must not lose the keyboard's place.
+    const pressed = document.activeElement?.closest?.(".choices") && [...document.activeElement.parentNode.children].indexOf(document.activeElement);
+    draw($("#say"), card ? renderCard(card, actions) : renderResting(state, links, actions));
+    if (Number.isInteger(pressed)) $(`.choices button:nth-child(${pressed + 1})`)?.focus();
   }
+  $("#ask").hidden = !!card || busy;
+  if (changed("events", "selectedId", "looks", "busy")) draw($("#shelf"), renderShelf(state, actions));
+  if (changed("selectedId", "needs")) draw($("#presets"), renderPresets(PRESETS, state, actions));
   if (changed("selectedId")) {
-    $("#prompt-label").textContent = state.selectedId ? "What should change?" : "What do you need?";
-    $("#prompt").placeholder = state.selectedId ? "Move it to Sunday 2–5 PM and make it 70 guests" : "Friday 6–9 PM meetup for 60 guests, hot dinner, under ₹47,000";
+    $("#prompt-label").textContent = state.selectedId ? "What should change?" : "What are you planning?";
+    $("#prompt").placeholder = state.selectedId ? "What should change?" : "Friday evening, 60 people…";
   }
-  if (changed("steps", "canStop")) {
-    $("#steps").hidden = !state.steps.length;
-    draw($("#steps"), renderSteps(state, actions));
+  if (card && card.type !== before.card?.type) {
+    $("#say").focus({ preventScroll: true });
+    scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
-  if (changed("card")) {
-    const { card } = state;
-    $("#card").hidden = !card;
-    draw($("#card"), card ? renderCard(card, actions) : []);
-    if (card && card.type !== before.card?.type) $("#card").focus({ preventScroll: true });
-    if (card && !before.card) $("#card").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }
-  if (changed("banner")) {
-    $("#banner").hidden = !state.banner;
-    $("#banner").textContent = state.banner;
-  }
+  $("#banner").hidden = !state.banner;
+  $("#banner").textContent = state.banner;
+  $("#reset").disabled = busy;
 });
 
-$("#ask").addEventListener("submit", (e) => { e.preventDefault(); submit($("#prompt").value); });
-$("#new-event").addEventListener("click", async () => { await select(null); $("#prompt").value = ""; $("#prompt").focus(); });
-$("#mode-live").addEventListener("click", () => $("#live-dialog").showModal());
+const prompt = $("#prompt");
+prompt.addEventListener("input", () => store.set({ typed: peek(prompt.value) }));
+prompt.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#ask").requestSubmit(); }
+});
+$("#ask").addEventListener("submit", (e) => { e.preventDefault(); submit(prompt.value); });
+$("#live").addEventListener("click", () => $("#live-dialog").showModal());
+async function start() {
+  await loadEvents();
+  await select(store.get().events[0]?.id ?? null);
+  await loadLooks();
+}
 $("#reset").addEventListener("click", () => work(async () => {
   await coordApi.resetDemo();
   vendors.reconnect();
-  $("#prompt").value = "";
-  await loadEvents();
-  await select(store.get().events[0]?.id ?? null);
+  await start();
 }));
 
+draw($("#vendors"), renderVendors(links));
 draw($("#presets"), renderPresets(PRESETS, store.get(), actions));
-await loadEvents();
-await select(store.get().events[0]?.id ?? null);
+await start();

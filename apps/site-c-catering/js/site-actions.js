@@ -15,6 +15,14 @@ function badInput({ date, deliveryMin, plates }) {
   if (!Number.isInteger(plates) || plates < 1) return "Give the number of plates as a whole number.";
   return null;
 }
+/** The API's reasons, reworded for people. */
+function explain(check, state, { tierId, plates }) {
+  const tier = state.tiers.find((t) => t.id === tierId);
+  if (check.error === "SUNDAY_WINDOW_VIOLATION") return "Hot food can't arrive before 12:30 PM on a Sunday.";
+  if (check.error === "FRIDAY_CUTOFF_VIOLATION") return "Hot food can't arrive after 8:30 PM on a Friday.";
+  if (check.error === "BELOW_MIN_PLATES") return `${tier.name} starts at ${tier.minPlates} plates, and this is ${plates}.`;
+  return check.message;
+}
 const pick = ({ tierId, date, deliveryMin, plates }) => ({ tierId, date, deliveryMin, plates });
 
 export function createCateringActions({ api, getFaults = () => NO_FAULTS }) {
@@ -36,7 +44,7 @@ export function createCateringActions({ api, getFaults = () => NO_FAULTS }) {
     const existing = existingId ? state.orders.find((o) => o.id === existingId) : null;
     if (existingId && existing?.status !== "CONFIRMED") return no(`There is no confirmed order ${existingId}.`);
     const check = validateCateringOrder(state, args);
-    if (!check.ok) return no(check.message, { code: check.error });
+    if (!check.ok) return no(explain(check, state, args), { code: check.error });
     return { ok: true, existing, ...quoteMenu(state, args, existing) };
   }
 
@@ -52,7 +60,7 @@ export function createCateringActions({ api, getFaults = () => NO_FAULTS }) {
           const deliveryMin = tier.hotSetupRequired ? serveMin - 30 : serveMin;
           const draft = { tierId: tier.id, date, deliveryMin, plates };
           const check = deliveryMin < 0 ? { ok: false, message: "Hot food needs 30 minutes to set up." } : validateCateringOrder(state, draft);
-          return { id: tier.id, name: tier.name, hot: tier.hotSetupRequired, deliveryMin, available: check.ok, code: check.error, reason: check.message };
+          return { id: tier.id, name: tier.name, hot: tier.hotSetupRequired, deliveryMin, available: check.ok, code: check.error, reason: check.ok ? undefined : check.error ? explain(check, state, draft) : check.message };
         }),
       };
     },

@@ -3,10 +3,10 @@
 import { DEMO_NOW, addDays, dayOfWeek, isDate } from "./shared/time.js";
 
 export const PRESETS = [
-  { id: "friday", label: "New Friday meetup", hint: "60 guests, under ₹47,000", on: "new", text: "Book a Friday evening tech meetup (6–9 PM) for 60 guests with hot dinner under ₹47,000." },
-  { id: "sunday", label: "Move to Sunday, more guests", hint: "70 guests, under ₹45,000", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), bump headcount to 70, keep under ₹45,000." },
-  { id: "tight", label: "Same move, tight budget", hint: "70 guests, under ₹40,000", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), 70 guests, keep under ₹40,000." },
-  { id: "impossible", label: "A request that can't work", hint: "90 guests, under ₹25,000", on: "new", text: "Book Sunday 10 AM for 90 guests with hot buffet under ₹25,000." },
+  { id: "sunday", label: "Move it to Sunday, 70 people", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), bump headcount to 70, keep under ₹45,000." },
+  { id: "tight", label: "Same, but under ₹40,000", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), 70 guests, keep under ₹40,000." },
+  { id: "friday", label: "Friday meetup for 60", on: "new", text: "Book a Friday evening tech meetup (6–9 PM) for 60 guests with hot dinner under ₹47,000." },
+  { id: "impossible", label: "Sunday brunch for 90", on: "new", text: "Book a Sunday brunch at 10 AM for 90 guests with hot buffet under ₹25,000." },
 ];
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -77,9 +77,9 @@ function readMenu(text) {
   return undefined;
 }
 
-const EVENT_WORDS = /\b((?:[a-z]+\s)?(?:meetup|workshop|offsite|seminar|conference|party|training|hackathon|reception|talk))\b/;
+const EVENT_WORDS = /\b((?:[a-z]+\s)?(?:meetup|workshop|offsite|seminar|conference|party|training|hackathon|reception|talk|breakfast|brunch))\b/;
 function readName(text) {
-  const words = text.match(EVENT_WORDS)?.[1].replace(/^(?:a|an|the|my|our|new|for|evening|morning|afternoon|person|people|guest|guests)\s/, "");
+  const words = text.match(EVENT_WORDS)?.[1].replace(/^(?:a|an|the|my|our|new|for|(?:sun|mon|tues|wednes|thurs|fri|satur)day|evening|morning|afternoon|person|people|guest|guests)\s/, "");
   return words ? words.replace(/\b\w/g, (c) => c.toUpperCase()) : "New Event";
 }
 
@@ -121,4 +121,12 @@ export function readPrompt(input, event) {
       headcount, budgetInr: budgetInr ?? null, menu: menu ?? { tierId: "working-buffet" }, needs: { venue: true, catering: true },
     },
   };
+}
+
+/** Whatever can be made out so far, so the picture can follow along while someone types. */
+export function peek(input) {
+  const text = input.toLowerCase();
+  const { startMin } = readTime(text);
+  const found = { startMin, guests: readHeadcount(text), tierId: readMenu(text)?.tierId };
+  return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined));
 }

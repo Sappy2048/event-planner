@@ -4,46 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Saffron &amp; Spice Catering</title>
-  <meta name="description" content="Snack boxes, buffets and plated meals for events, with published prices and rules.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='8' fill='%235c1a2e'/><circle cx='8' cy='8' r='4' fill='%23f2a31b'/></svg>">
+  <meta name="description" content="Snack boxes, hot buffets and plated meals, priced by the plate.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='8' fill='%23c4183c'/><circle cx='8' cy='8' r='4' fill='%23ffb21a'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,300..800&family=Rozha+One&display=swap">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/ui.js"></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="#menus">Saffron &amp; Spice</a>
-    <nav aria-label="Sections"><a href="#menus">Menus</a><a href="#order">Order</a><a href="#rules">Kitchen rules</a><a href="#queue">Orders</a></nav>
-  </header>
-  <p id="offline" class="offline" role="alert" hidden>Can't reach the order server, so this page may be out of date.</p>
+  <header class="top"><p class="brand">Saffron &amp; Spice</p><nav aria-label="Sections"><a href="#rules">Kitchen rules</a><a href="#queue">Orders</a></nav></header>
+  <p id="offline" class="offline" role="alert" hidden>Can't reach the orders, so this page may be out of date.</p>
   <main>
-    <section id="menus" class="hero">
-      <h1>Food for 25 to a few hundred, priced by the plate</h1>
-      <div id="menu-list"></div>
+    <div class="table">
+      <div id="dish" class="dish"></div>
+      <div id="menus" class="menus" role="group" aria-label="Menu"></div>
+    </div>
+    <section class="pick">
+      <div><h1 id="menu-name"></h1><p id="menu-blurb" class="blurb"></p></div>
+      <form id="ordering">
+        <label class="plates" for="plates"><output id="plate-count"></output> plates at <b id="unit"></b> each</label>
+        <input type="range" id="plates" min="25" max="150" value="60">
+        <p id="tip" class="tip" aria-live="polite"></p>
+        <div id="dates" class="pills" role="group" aria-label="Day"></div>
+        <div id="times" class="pills" role="group" aria-label="Delivery time"></div>
+        <div id="quote" aria-live="polite"></div>
+      </form>
     </section>
-    <section id="order" class="split">
-      <div>
-        <h2>Order for an event</h2>
-        <form id="ordering">
-          <label>Event name<input name="eventName" maxlength="80" required></label>
-          <label>Menu<select name="tierId" id="tier-select"></select></label>
-          <label>Plates<input type="number" name="plates" min="1" value="60" required></label>
-          <label>Date<input type="date" name="date" value="2027-01-17" min="2027-01-15" required></label>
-          <label>Delivery time<input type="time" name="delivery" value="13:30" step="900" required></label>
-          <button type="submit">Check price</button>
-        </form>
-        <div id="quote" class="quote" aria-live="polite"></div>
-      </div>
-      <div id="rules">
-        <h2>Kitchen rules</h2>
-        <dl id="policies"></dl>
-      </div>
-    </section>
-    <section id="queue">
-      <h2>Order queue</h2>
-      <div id="orders"></div>
-    </section>
-    <details class="faults"><summary>Test faults</summary><p>For demonstrating how the coordinator copes when a vendor misbehaves.</p><div id="faults"></div></details>
+    <section id="rules"><h2>Kitchen rules</h2><dl id="policies"></dl></section>
+    <section id="queue"><h2>Orders</h2><div id="orders" class="tickets"></div></section>
+    <details class="faults"><summary>Test faults</summary><p>Make this site misbehave, to show how the coordinator copes.</p><div id="faults"></div></details>
   </main>
-  <footer>A fictional caterer, made for a demonstration.</footer>
+  <footer>Saffron &amp; Spice is a made-up caterer for a demonstration.</footer>
 </body>
 </html>

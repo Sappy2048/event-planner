@@ -1,0 +1,11 @@
+/* Copied from apps/shared/scene.css by scripts/sync-shared.mjs. Edit that file, not this one. */
+/* Movement for scene.js. */
+.scene { display: block; width: 100%; height: 100%; }
+.guest-in { animation: guest-in .55s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+@keyframes guest-in { from { transform: translateY(90px); } }
+.steam { animation: steam 2.4s ease-in-out infinite; }
+@keyframes steam { 0%, 100% { transform: translateY(5px); opacity: 0; } 50% { opacity: .8; } }
+.bulb { animation: bulb 3.2s ease-in-out infinite; }
+@keyframes bulb { 50% { opacity: .55; } }
+.still * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .scene * { animation: none !important; } }

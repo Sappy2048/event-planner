@@ -1,52 +1,84 @@
-// Draws everything except the decision cards.
-import { h } from "../shared/dom.js";
-import { inr, longDate, shortDate, timeRange } from "../shared/time.js";
-import { VENDORS } from "../proposal-parser.js";
+// Draws everything except the decisions: the scene, the resting sentence and the shelf.
+import { h, $ } from "../shared/dom.js";
+import { drawScene, timeOfDay } from "../shared/scene.js";
+import { shortDate, inr } from "../shared/time.js";
+import { VENDORS, eventFacts, optionFacts, sentence } from "../proposal-parser.js";
+import { spoken } from "./confirmation-card.js";
 
-const badge = (status) => h("span", { class: status === "CANCELLED" ? "badge off" : "badge" }, status === "CANCELLED" ? "Cancelled" : "Confirmed");
-
-export function renderEvents({ events, selectedId, busy }, on) {
-  if (!events.length) return [h("p", { class: "fine" }, "No events yet.")];
-  return events.map((e) => h("button", { type: "button", class: "event", "aria-current": String(e.id === selectedId), disabled: busy, onclick: () => on.select(e.id) },
-    h("b", {}, e.eventName),
-    h("span", { class: "num" }, `${shortDate(e.date)}, ${e.headcount} guests, ${inr(e.totalInr)}`),
-    badge(e.status)));
-}
-
-export function renderVendors({ needs, selectedId, busy }, links, on) {
-  return ["venue", "catering"].map((id) => {
-    const { name, kind, tone } = VENDORS[id];
-    // The switches choose what a new event needs. An existing event keeps its vendors.
-    const box = h("input", { type: "checkbox", disabled: busy || !!selectedId, onchange: (e) => on.need(id, e.target.checked) });
-    box.checked = needs[id];
-    return h("div", { class: "vendor", style: { "--tone": tone } },
-      selectedId ? h("b", {}, name) : h("label", {}, box, name),
-      h("a", { href: links[id], target: "_blank", rel: "noopener" }, `Open ${kind.toLowerCase()} site ↗`));
-  });
-}
-
-export function renderContext({ events, selectedId, details, busy }, on) {
+/** What the big picture should show for the state the page is in. */
+export function pictureFor({ events, selectedId, details, card, typed, eventName }) {
   const event = events.find((e) => e.id === selectedId);
-  if (!event) {
-    return h("div", { class: "context" }, h("h2", {}, "Plan a new event"), h("p", {}, "Say the day, time, guests, food and budget. You approve before anything is booked."));
+  let picture = { roomId: "open", startMin: 840, guests: 0, title: "" };
+  if (event && details) {
+    const facts = eventFacts(event, details);
+    picture = { roomId: facts.roomId ?? "open", startMin: event.startMin, guests: event.headcount, tierId: facts.tierId, title: event.eventName };
+    if (event.status === "CANCELLED" || card?.type === "cancel") return { ...picture, guests: 0, tierId: null, off: true };
   }
-  const live = event.status === "CONFIRMED";
-  return h("div", { class: "context" },
-    h("h2", {}, event.eventName),
-    h("p", {}, `${longDate(event.date)}, ${timeRange(event.startMin, event.endMin)}, ${event.headcount} guests, ${inr(event.totalInr)}. `, badge(event.status)),
-    details?.booking && h("div", { class: "row", style: { "--tone": VENDORS.venue.tone } }, h("p", {}, h("b", {}, details.roomName), `, ${details.booking.id}, ${inr(details.booking.totalInr)}`)),
-    details?.order && h("div", { class: "row", style: { "--tone": VENDORS.catering.tone } }, h("p", {}, h("b", {}, `${details.order.plates} × ${details.tierName}`), `, ${details.order.id}, ${inr(details.order.totalInr)}`)),
-    live && h("button", { type: "button", class: "quiet", disabled: busy, onclick: on.startCancel }, "Cancel this event"));
+  if (card?.type === "plan") {
+    const { request, options } = card.plan;
+    const facts = optionFacts(request, options[card.index]);
+    return { roomId: facts.roomId ?? "open", startMin: facts.startMin, guests: facts.headcount, tierId: facts.tierId, title: request.event ? request.eventName : eventName ?? request.eventName };
+  }
+  if (card?.type === "conflict") return { roomId: "main-hall-b", startMin: card.plan.request.startMin, guests: 0, title: card.plan.request.eventName, off: true };
+  return card ? picture : { ...picture, ...typed };
 }
 
-export function renderPresets(presets, { busy }, on) {
-  return presets.map((p) => h("button", { type: "button", disabled: busy, onclick: () => on.preset(p) }, h("b", {}, p.label), h("span", {}, p.hint)));
+let shown = null;
+export function renderStage(picture) {
+  const key = JSON.stringify(picture);
+  if (shown?.key === key) return;
+  const box = $("#stage");
+  const { off, ...scene } = picture;
+  const samePlace = shown && shown.picture.roomId === picture.roomId && timeOfDay(shown.picture.startMin) === timeOfDay(picture.startMin);
+  const next = drawScene({ ...scene, known: samePlace ? shown.picture.guests : 0, label: `${picture.title || "An empty room"}, ${picture.guests} guests` });
+  const old = [...box.children];
+  box.prepend(next);
+  // Only the visible change moves: same room swaps at once, a new room fades in.
+  if (samePlace) old.forEach((el) => el.remove());
+  else old.forEach((el) => { el.classList.add("leaving"); setTimeout(() => el.remove(), 650); });
+  box.classList.toggle("off", !!off);
+  document.documentElement.dataset.time = timeOfDay(picture.startMin);
+  shown = { key, picture };
 }
 
-export function renderSteps({ steps, canStop }, on) {
+export function renderResting({ events, selectedId, details, busy, canStop, steps }, links, on) {
+  if (busy) {
+    return [h("h1", {}, canStop ? "One moment." : "Sorting it out."), h("p", { class: "line" }, `${steps.at(-1)?.label ?? "Getting ready"}…`),
+      canStop && h("div", { class: "doors" }, h("button", { type: "button", class: "link", onclick: on.stop }, "Stop"))].filter(Boolean);
+  }
+  const event = events.find((e) => e.id === selectedId);
+  if (!event) return [h("h1", {}, "What are you planning?"), h("p", { class: "line" }, "Say when, how many people, and your budget. We'll find the room and the food.")];
+  if (event.status === "CANCELLED") return [h("h1", {}, event.eventName), h("p", { class: "line" }, "This one was cancelled.")];
   return [
-    h("ul", {}, steps.map((s) => h("li", { class: !s.outcome && "waiting", style: { "--tone": VENDORS[s.vendor].tone } },
-      h("span", {}, s.label, s.outcome && h("em", {}, `. ${s.outcome}.`))))),
-    canStop && h("button", { type: "button", onclick: on.stop }, "Stop"),
-  ].filter(Boolean);
+    h("h1", {}, event.eventName),
+    spoken(sentence(eventFacts(event, details))),
+    h("p", { class: "quiet" }, `${inr(event.totalInr)}, all booked. `, h("button", { type: "button", class: "link", onclick: on.startCancel }, "Cancel it")),
+  ];
+}
+
+export function renderShelf({ events, selectedId, looks, busy }, on) {
+  return [
+    ...events.map((e) => h("button", { type: "button", disabled: busy, class: e.status === "CANCELLED" && "gone", "aria-current": String(e.id === selectedId), onclick: () => on.select(e.id) },
+      h("span", { class: "pic" }, drawScene({ roomId: "open", ...looks[e.id], startMin: e.startMin, guests: e.headcount, title: e.eventName, still: true })),
+      h("b", {}, e.eventName), h("span", {}, e.status === "CANCELLED" ? "Cancelled" : `${shortDate(e.date)}, ${e.headcount} people`))),
+    h("button", { type: "button", class: "new", disabled: busy, "aria-current": String(!selectedId), onclick: on.startNew }, h("span", { class: "pic", "aria-hidden": "true" }, "+"), h("b", {}, "Plan something new")),
+  ];
+}
+
+export function renderPresets(presets, { selectedId, needs }, on) {
+  const chips = presets.filter((p) => (p.on === "event") === !!selectedId).map((p) => h("button", { type: "button", onclick: () => on.preset(p) }, p.label));
+  // A new event can be just a room, or just food.
+  const parts = !selectedId && ["venue", "catering"].map((id) => h("button", { type: "button", "aria-pressed": String(needs[id]), onclick: () => on.need(id, !needs[id]) }, `${needs[id] ? "✓ " : ""}${id === "venue" ? "Room" : "Food"}`));
+  return [...(parts || []), ...chips];
+}
+
+export const renderVendors = (links) => ["venue", "catering"].map((id) => h("a", { href: links[id], target: "_blank", rel: "noopener" }, `${VENDORS[id].name} ↗`));
+
+export function petals() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const colors = ["#f58a1f", "#ffc42e", "#e4365f", "#f0561d"];
+  $("#petals").replaceChildren(...Array.from({ length: 70 }, (_, i) => h("i", {
+    style: { left: `${Math.random() * 100}%`, background: colors[i % 4], "animation-delay": `${Math.random() * 1.6}s`, "--drift": `${Math.random() * 12 - 6}rem`, "--spin": `${Math.random() * 900 - 450}deg` },
+  })));
+  setTimeout(() => $("#petals").replaceChildren(), 5400);
 }

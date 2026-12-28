@@ -78,7 +78,7 @@ async function search(request, { ask, onStep = () => {} }) {
 }
 
 const cheapest = (options) => options.reduce((low, o) => (!low || o.totalInr < low.totalInr ? o : low), null);
-const describe = ({ room, menu }) => [room?.name, menu && `${menu.args.plates} × ${menu.name}`].filter(Boolean).join(" + ");
+const describe = ({ room, menu }) => [room?.name, menu && `${menu.args.plates} × ${menu.name}`].filter(Boolean).join(" and ");
 
 /** Changes that would make the request work, each one checked with the vendors. */
 async function compromises(request, found, ask) {
@@ -102,7 +102,8 @@ async function compromises(request, found, ask) {
     const overBudget = request.budgetInr && best.totalInr > request.budgetInr;
     offers.push({
       label: overBudget && attempt.label === "Raise the budget" ? `Raise the budget to ${inr(best.totalInr)}` : attempt.label,
-      detail: `${describe(best)}, ${inr(best.totalInr)}${overBudget ? `, ${inr(best.totalInr - request.budgetInr)} over your budget` : ""}`,
+      room: best.room?.name, menu: best.menu?.name, totalInr: best.totalInr,
+      picture: { roomId: best.room?.id, startMin: attempt.request.startMin, guests: attempt.request.headcount, tierId: best.menu?.id },
       request: { ...attempt.request, budgetInr: overBudget ? best.totalInr : request.budgetInr },
     });
     if (offers.length === 3) break;
@@ -127,12 +128,8 @@ export async function makePlan(request, { ask, onStep }) {
 
   const blockers = [...found.blockers];
   const floor = cheapest(found.all);
-  if (floor && request.budgetInr && floor.totalInr > request.budgetInr) {
-    blockers.push({ vendor: "coord", text: `The cheapest option for ${request.headcount} guests at that time is ${inr(floor.totalInr)} (${describe(floor)}). That is ${inr(floor.totalInr - request.budgetInr)} over your budget.` });
-  } else if (found.matching.length) {
-    const low = cheapest(found.matching);
-    blockers.push({ vendor: "coord", text: `The cheapest option with the menu you asked for is ${inr(low.totalInr)} (${describe(low)}). That is ${inr(low.totalInr - request.budgetInr)} over your budget.` });
-  }
+  const low = floor && request.budgetInr && floor.totalInr > request.budgetInr ? floor : cheapest(found.matching);
+  if (low) blockers.push({ vendor: "coord", text: `And ${inr(request.budgetInr)} isn't enough. ${request.headcount} people cost at least ${inr(low.totalInr)}${low === floor ? "" : " with that menu"}.`.replace(/^And /, blockers.length ? "And " : "") });
   step?.("Nothing fits. Looking for the nearest options");
   return { kind: "conflict", request, blockers, offers: await compromises(request, found, ask) };
 }
