@@ -22,6 +22,10 @@ const STAFFING = 1500;
 
 export function quoteRoom({ rooms, bookings }, draft, existing = null) {
   const room = rooms.find((r) => r.id === draft.roomId);
+  const moved = existing && ["roomId", "date", "startMin", "endMin"].some((k) => existing[k] !== draft[k]);
+  // Nothing about the room is changing, so what was agreed (fees included) still stands.
+  if (existing && !moved) return { items: [{ label: `${room.name}, as booked`, amountInr: existing.totalInr }], notes: [], totalInr: existing.totalInr };
+
   const items = [{ label: `${room.name}, up to 3 hours`, amountInr: room.basePrice }];
   const notes = [];
 
@@ -29,7 +33,6 @@ export function quoteRoom({ rooms, bookings }, draft, existing = null) {
   if (day === 5 && draft.startMin >= 1020) items.push({ label: "Friday evening staffing", amountInr: STAFFING });
   if (day === 0 && draft.startMin >= 720) items.push({ label: "Sunday afternoon staffing", amountInr: STAFFING });
 
-  const moved = existing && ["roomId", "date", "startMin", "endMin"].some((k) => existing[k] !== draft[k]);
   if (moved && hoursUntil(existing.date, existing.startMin) < 48) {
     const oldRoom = rooms.find((r) => r.id === existing.roomId);
     const fee = Math.round(oldRoom.basePrice * 0.15);

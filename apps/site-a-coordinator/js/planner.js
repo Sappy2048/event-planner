@@ -8,58 +8,70 @@ const better = (a, b) => {
   return i < 0 ? 0 : a.rank[i] - b.rank[i];
 };
 
-/** Every combination the vendors allow, best first, plus the reasons others are out. */
-async function search(request, { ask, onStep = () => {} }) {
-  const { date, startMin, endMin, headcount, needs, event, current } = request;
-  const when = `${longDate(date)}, ${clock(startMin)}`;
-  const blockers = [];
-  let rooms = [null];
-  let menus = [null];
-  let earliestRefused = false;
+/**
+ * Ask each vendor about one slot. Every room and menu comes back: { available, quote, args }
+ * if it can be had, { reason } if it can't. `error` is set when a vendor refuses outright.
+ */
+export async function survey(request, { ask, onStep = () => {} }) {
+  const { date, startMin, endMin, headcount, needs, event } = request;
+  const found = { rooms: [], menus: [], roomError: null, menuError: null };
 
   if (needs.venue) {
-    const step = onStep("venue", `Checking rooms for ${headcount} on ${when}`);
+    const step = onStep("venue", `Checking rooms for ${headcount} on ${longDate(date)}, ${clock(startMin)}`);
     const slot = { date, startMin, endMin, headcount };
     const answer = await ask("venue", "check_availability", { ...slot, ignoreBookingId: event?.venueBookingId });
-    rooms = [];
-    if (!answer.ok) blockers.push({ vendor: "venue", text: answer.reason });
+    if (!answer.ok) found.roomError = answer.reason;
     else {
-      for (const room of answer.rooms.filter((r) => r.available)) {
+      found.rooms = await Promise.all(answer.rooms.map(async (room) => {
+        if (!room.available) return room;
         const args = { ...slot, roomId: room.id };
         const quote = await ask("venue", "quote_event", { ...args, existingBookingId: event?.venueBookingId });
-        if (quote.ok) rooms.push({ ...room, args, quote });
-      }
-      if (!rooms.length) for (const room of answer.rooms) blockers.push({ vendor: "venue", text: room.reason });
+        return quote.ok ? { ...room, args, quote } : { ...room, available: false, reason: quote.reason };
+      }));
     }
-    step?.(rooms.length ? `${rooms.map((r) => r.name).join(", ")} can take it` : "No room fits");
+    const free = found.rooms.filter((r) => r.available).map((r) => r.name);
+    step?.(free.length ? `${free.join(", ")} can take it` : "No room fits");
   }
 
   if (needs.catering) {
-    const step = onStep("catering", `Checking menus for ${headcount} plates`);
+    const step = onStep("catering", `Checking menus and delivery for ${headcount} plates`);
     const answer = await ask("catering", "check_menu_availability", { date, serveMin: startMin, plates: headcount });
-    menus = [];
-    if (!answer.ok) blockers.push({ vendor: "catering", text: answer.reason });
+    if (!answer.ok) found.menuError = answer.reason;
     else {
-      for (const tier of answer.tiers.filter((t) => t.available)) {
+      found.menus = await Promise.all(answer.tiers.map(async (tier) => {
+        if (!tier.available) return tier;
         const args = { tierId: tier.id, date, deliveryMin: tier.deliveryMin, plates: headcount };
         const quote = await ask("catering", "quote_event", { ...args, existingOrderId: event?.cateringOrderId });
-        if (!quote.ok) continue;
-        menus.push({ ...tier, args, quote });
+        if (!quote.ok) return { ...tier, available: false, reason: quote.reason };
+        const menu = { ...tier, args, quote };
         if (quote.cheaperPlates) {
           const more = { ...args, plates: quote.cheaperPlates };
           const bulk = await ask("catering", "quote_event", { ...more, existingOrderId: event?.cateringOrderId });
-          if (bulk.ok) menus.push({ ...tier, args: more, quote: bulk, extraPlates: quote.cheaperPlates - headcount });
+          if (bulk.ok) menu.bulk = { ...tier, args: more, quote: bulk, extraPlates: quote.cheaperPlates - headcount };
         }
-      }
-      const { menu } = request;
-      const wanted = answer.tiers.filter((t) => (menu?.only ? t.id === menu.tierId : menu?.hot ? t.hot : true));
-      if (!wanted.some((t) => t.available)) {
-        for (const tier of wanted) if (tier.reason) blockers.push({ vendor: "catering", text: tier.reason });
-        earliestRefused = wanted.some((t) => t.code === "SUNDAY_WINDOW_VIOLATION");
-      }
+        return menu;
+      }));
     }
-    step?.(menus.length ? `${[...new Set(menus.map((m) => m.name))].join(", ")} can be made` : "No menu fits");
+    const free = found.menus.filter((m) => m.available).map((m) => m.name);
+    step?.(free.length ? `${free.join(", ")} can be made` : "No menu fits");
   }
+  return found;
+}
+
+/** Every combination the vendors allow, best first, plus the reasons others are out. */
+async function search(request, tools) {
+  const { needs, current } = request;
+  const found = await survey(request, tools);
+  const blockers = [];
+  const block = (vendor, text) => text && blockers.push({ vendor, text });
+  const rooms = needs.venue ? found.rooms.filter((r) => r.available) : [null];
+  const menus = needs.catering ? found.menus.filter((m) => m.available).flatMap((m) => (m.bulk ? [m, m.bulk] : [m])) : [null];
+  if (!rooms.length) [found.roomError, ...found.rooms.map((r) => r.reason)].forEach((text) => block("venue", text));
+  const { menu } = request;
+  const wanted = found.menus.filter((t) => (menu?.only ? t.id === menu.tierId : menu?.hot ? t.hot : true));
+  block("catering", found.menuError);
+  if (needs.catering && !wanted.some((t) => t.available)) wanted.forEach((t) => block("catering", t.reason));
+  const earliestRefused = !wanted.some((t) => t.available) && wanted.some((t) => t.code === "SUNDAY_WINDOW_VIOLATION");
 
   const preferredTier = request.menu?.tierId ?? current?.order?.tierId;
   const all = rooms.flatMap((room) => menus.map((menu) => ({
@@ -131,5 +143,5 @@ export async function makePlan(request, { ask, onStep }) {
   const low = floor && request.budgetInr && floor.totalInr > request.budgetInr ? floor : cheapest(found.matching);
   if (low) blockers.push({ vendor: "coord", text: `And ${inr(request.budgetInr)} isn't enough. ${request.headcount} people cost at least ${inr(low.totalInr)}${low === floor ? "" : " with that menu"}.`.replace(/^And /, blockers.length ? "And " : "") });
   step?.("Nothing fits. Looking for the nearest options");
-  return { kind: "conflict", request, blockers, offers: await compromises(request, found, ask) };
+  return { kind: "conflict", request, blockers: blockers.filter((b, i) => blockers.findIndex((x) => x.text === b.text) === i), offers: await compromises(request, found, ask) };
 }

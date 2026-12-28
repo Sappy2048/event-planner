@@ -64,6 +64,15 @@ export function createCateringActions({ api, getFaults = () => NO_FAULTS }) {
         }),
       };
     },
+    /** The hours hot food can arrive on a day, found by asking the same rules an order faces. */
+    async get_day({ date }) {
+      if (!isDate(date)) return no("Give the date as YYYY-MM-DD.");
+      const state = await api.getState();
+      const hot = state.tiers.find((t) => t.hotSetupRequired);
+      const open = [];
+      for (let min = 0; min <= 1440; min += 30) if (validateCateringOrder(state, { tierId: hot.id, date, deliveryMin: min, plates: hot.minPlates }).ok) open.push(min);
+      return { ok: true, hotFromMin: open[0], hotUntilMin: open.at(-1) };
+    },
     async quote_event({ existingOrderId, ...args }) {
       const { existing, ...quote } = await assess(args, existingOrderId);
       return quote;

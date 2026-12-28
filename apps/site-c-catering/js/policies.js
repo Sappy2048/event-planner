@@ -24,6 +24,10 @@ const unitPrice = (tier, plates) => (tier.bulkThreshold && plates >= tier.bulkTh
 export function quoteMenu({ tiers }, draft, existing = null) {
   const tier = tiers.find((t) => t.id === draft.tierId);
   const { plates } = draft;
+  // Nothing about the food is changing, so what was agreed (fees included) still stands.
+  if (existing && ["tierId", "date", "deliveryMin", "plates"].every((k) => existing[k] === draft[k])) {
+    return { items: [{ label: `${tier.name}, ${plates} plates, as booked`, amountInr: existing.totalInr }], notes: [], totalInr: existing.totalInr, cheaperPlates: null };
+  }
   const unit = unitPrice(tier, plates);
   const items = [{ label: `${tier.name}, ${plates} × ${inr(unit)}`, amountInr: plates * unit }];
   const notes = [];

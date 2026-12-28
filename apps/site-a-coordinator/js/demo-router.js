@@ -3,10 +3,11 @@
 import { DEMO_NOW, addDays, dayOfWeek, isDate } from "./shared/time.js";
 
 export const PRESETS = [
-  { id: "sunday", label: "Move it to Sunday, 70 people", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), bump headcount to 70, keep under ₹45,000." },
-  { id: "tight", label: "Same, but under ₹40,000", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), 70 guests, keep under ₹40,000." },
+  { id: "sunday", label: "Move the workshop to Sunday, 70 people", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), bump headcount to 70, keep under ₹45,000." },
+  { id: "tight", label: "Same move, under ₹40,000", on: "event", text: "Move Saturday's workshop to Sunday afternoon (2–5 PM), 70 guests, keep under ₹40,000." },
   { id: "friday", label: "Friday meetup for 60", on: "new", text: "Book a Friday evening tech meetup (6–9 PM) for 60 guests with hot dinner under ₹47,000." },
-  { id: "impossible", label: "Sunday brunch for 90", on: "new", text: "Book a Sunday brunch at 10 AM for 90 guests with hot buffet under ₹25,000." },
+  { id: "offsite", label: "Budget team offsite", on: "new", text: "Plan a Saturday morning team offsite, 10 AM–1 PM, for 45 people with snack boxes under ₹32,000." },
+  { id: "impossible", label: "Sunday 10 AM brunch for 90", on: "new", text: "Book a Sunday brunch at 10 AM for 90 guests with hot buffet under ₹25,000." },
 ];
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -78,9 +79,9 @@ function readMenu(text) {
 }
 
 const EVENT_WORDS = /\b((?:[a-z]+\s)?(?:meetup|workshop|offsite|seminar|conference|party|training|hackathon|reception|talk|breakfast|brunch))\b/;
-function readName(text) {
-  const words = text.match(EVENT_WORDS)?.[1].replace(/^(?:a|an|the|my|our|new|for|(?:sun|mon|tues|wednes|thurs|fri|satur)day|evening|morning|afternoon|person|people|guest|guests)\s/, "");
-  return words ? words.replace(/\b\w/g, (c) => c.toUpperCase()) : "New Event";
+export function readName(input) {
+  const words = input.toLowerCase().match(EVENT_WORDS)?.[1].replace(/^(?:a|an|the|my|our|new|for|(?:sun|mon|tues|wednes|thurs|fri|satur)day|evening|morning|afternoon|person|people|guest|guests)\s/, "");
+  return words ? words.replace(/\b\w/g, (c) => c.toUpperCase()) : null;
 }
 
 /**
@@ -117,7 +118,7 @@ export function readPrompt(input, event) {
   if (gaps.length) return { missing: `Add ${new Intl.ListFormat("en").format(gaps)}, for example "Friday 6–9 PM for 60 guests".` };
   return {
     request: {
-      event: null, eventName: readName(text), date, startMin: time.startMin, endMin: time.endMin ?? time.startMin + 180,
+      event: null, eventName: readName(text) ?? "New Event", date, startMin: time.startMin, endMin: time.endMin ?? time.startMin + 180,
       headcount, budgetInr: budgetInr ?? null, menu: menu ?? { tierId: "working-buffet" }, needs: { venue: true, catering: true },
     },
   };

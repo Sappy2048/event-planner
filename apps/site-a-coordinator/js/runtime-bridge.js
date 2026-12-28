@@ -4,7 +4,7 @@
 // mode returns the same shapes from here and the interface does not change. The cost
 // meter (withAgentMeter) wraps the runtime here too.
 import { readPrompt } from "./demo-router.js";
-import { makePlan } from "./planner.js";
+import { makePlan, survey } from "./planner.js";
 
 export const LIVE_READY = false;
 
@@ -19,6 +19,7 @@ export function createRuntime({ call }) {
   return {
     read: (text, event) => readPrompt(text, event),
     plan: (request, { signal, onStep }) => makePlan(request, tools(signal, onStep)),
+    price: (request) => survey(request, tools()),
     tools,
   };
 }

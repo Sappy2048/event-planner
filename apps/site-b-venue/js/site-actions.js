@@ -65,6 +65,18 @@ export function createVenueActions({ api, getFaults = () => NO_FAULTS }) {
         }),
       };
     },
+    /** When each room is taken on a day. Times only: who booked is the venue's business. */
+    async get_day({ date }) {
+      if (!isDate(date)) return no("Give the date as YYYY-MM-DD.");
+      const { rooms, bookings } = await api.getState();
+      return {
+        ok: true, bufferMin: 60,
+        rooms: rooms.map((r) => ({
+          id: r.id, name: r.name, maxGuests: r.maxGuests, basePrice: r.basePrice,
+          busy: bookings.filter((b) => b.status === "CONFIRMED" && b.roomId === r.id && b.date === date).map(({ id, startMin, endMin }) => ({ id, startMin, endMin })),
+        })),
+      };
+    },
     async quote_event({ existingBookingId, ...args }) {
       const { existing, ...quote } = await assess(args, existingBookingId);
       return quote;

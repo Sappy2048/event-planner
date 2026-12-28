@@ -1,70 +1,46 @@
 // Turns events and plans into the words the page says. No page code in here.
 import { inr, longDate, shortDate, shortRange } from "./shared/time.js";
 
-export const VENDORS = { venue: { name: "MetroSpace Venues", kind: "room" }, catering: { name: "Saffron & Spice", kind: "food" } };
-const FOOD = { "working-buffet": "a hot buffet", "snack-box": "snack boxes", "premium-plated": "a plated meal" };
+export const VENDORS = { venue: { name: "MetroSpace Venues", kind: "Room" }, catering: { name: "Saffron & Spice", kind: "Food" }, coord: { name: "Coordinator" } };
+const FOOD = { "working-buffet": "Hot buffet", "snack-box": "Snack boxes", "premium-plated": "Plated meal" };
 export const food = (tierId, fallback) => FOOD[tierId] ?? fallback;
 export const weekday = (date) => longDate(date).split(" ")[0];
 
-/**
- * An event as one sentence, in pieces: [{ text, changed }]. `was` marks what is new.
- * An event has { date, startMin, endMin, headcount, room, tierId, tierName, plates }.
- */
-export function sentence(e, was) {
-  const piece = (text, old) => ({ text, changed: !!was && text !== old });
-  const day = (x) => longDate(x.date), time = (x) => shortRange(x.startMin, x.endMin), people = (x) => `${x.headcount} people`;
-  const menu = (x) => x.tierId && food(x.tierId, x.tierName);
-  const parts = [piece(day(e), was && day(was)), { text: ", " }, piece(time(e), was && time(was)), { text: ". " }, piece(people(e), was && people(was))];
-  if (e.room) parts.push({ text: " in " }, piece(e.room, was?.room));
-  if (menu(e)) parts.push({ text: ", with " }, piece(menu(e), was && menu(was)));
-  if (e.plates && e.plates !== e.headcount) parts.push({ text: ` (${e.plates} plates)` });
-  parts.push({ text: "." });
-  return parts;
-}
-
+/** What is booked now, in the same shape as a draft. */
 export const eventFacts = (event, details) => ({
-  ...event, room: details?.roomName, roomId: details?.booking?.roomId, tierId: details?.order?.tierId, tierName: details?.tierName, plates: details?.order?.plates,
-});
-export const optionFacts = ({ date, startMin, endMin, headcount }, { room, menu }) => ({
-  date, startMin, endMin, headcount, room: room?.name, roomId: room?.id, tierId: menu?.id, tierName: menu?.name, plates: menu?.args.plates,
+  date: event.date, startMin: event.startMin, endMin: event.endMin, headcount: event.headcount, totalInr: event.totalInr,
+  roomId: details?.booking?.roomId, room: details?.roomName, tierId: details?.order?.tierId, plates: details?.order?.plates,
 });
 
-function choiceName(option, best, options) {
-  if (option.menu?.extraPlates && option.room?.id === best.room?.id) return `Order ${option.menu.args.plates} plates`;
-  return option.room?.name ?? options[0].menu?.name;
+/** Rows for the before-and-after table: { label, was, now, changed }. */
+export function compare(now, was) {
+  const words = (x) => ({
+    When: `${shortDate(x.date)}, ${shortRange(x.startMin, x.endMin)}`,
+    People: String(x.headcount),
+    Room: x.room,
+    Food: x.tierId && `${food(x.tierId)}, ${x.plates} plates`,
+    Total: x.totalInr == null ? null : inr(x.totalInr),
+  });
+  const next = words(now), old = was && words(was);
+  return Object.keys(next).filter((k) => next[k] || old?.[k]).map((label) => ({ label, now: next[label] ?? "Not available", was: old?.[label], changed: !!old && old[label] !== next[label] }));
 }
 
-export function planView({ request, options }, index) {
-  const option = options[index];
-  const { room, menu } = option;
-  const { event, current } = request;
-  const now = event && eventFacts(event, current);
-  const next = optionFacts(request, option);
-  const parts = sentence(next, now);
-  const notes = [...(room?.quote.notes ?? []), ...(menu?.quote.notes ?? [])];
-  // Things to know before saying yes stay in view. The rest sits under "Why this price".
-  const heads = [];
-  if (now && menu && now.tierId && menu.id !== now.tierId && !request.menu) heads.push(`${food(now.tierId, now.tierName).replace(/^a /, "The ")} doesn't fit your budget, so this has ${food(menu.id, menu.name)}.`);
-  if (menu?.extraPlates) heads.push(`${menu.args.plates} plates cost less than ${request.headcount}, because of the bulk price.`);
-  if (room?.semiCovered) heads.push(`${room.name} is partly open to the weather.`);
-  heads.push(...notes.filter((n) => /Check with them/.test(n)));
+const isWarning = (note) => /Check with them|semi-covered/.test(note);
+export const optionNotes = ({ room, menu }) => [...(room?.quote.notes ?? []), ...(menu?.quote.notes ?? [])].sort((a, b) => isWarning(b) - isWarning(a));
 
-  const money = [];
-  if (event) {
-    const delta = option.totalInr - event.totalInr;
-    money.push(delta === 0 ? "Same price as before" : `${inr(Math.abs(delta))} ${delta > 0 ? "more" : "less"} than before`);
-  }
-  if (request.budgetInr) money.push(`${inr(request.budgetInr - option.totalInr)} under budget`);
+/** The agent's answer when it found a plan. */
+export function answerView({ request, options }) {
+  const [best] = options;
+  const why = optionNotes(best);
+  const had = request.current?.order?.tierId;
+  if (had && best.menu && best.menu.id !== had && !request.menu) why.unshift(`${food(had)} doesn't fit the budget, so this has ${food(best.menu.id).toLowerCase()}.`);
+  if (best.menu?.extraPlates) why.unshift(`${best.menu.args.plates} plates cost less than ${request.headcount}, because of the bulk price.`);
   return {
     title: `${weekday(request.date)} works.`,
-    parts,
-    before: now && `Now: ${shortDate(event.date)}, ${sentence(now).map((p) => p.text).join("").split(", ").slice(1).join(", ")}`,
-    unchanged: !!now && parts.every((p) => !p.changed) && option.totalInr === event.totalInr,
-    choices: options.map((o) => ({ name: choiceName(o, options[0], options), total: inr(o.totalInr) })),
-    heads,
-    notes: notes.filter((n) => !/Check with them|semi-covered/.test(n)),
-    bills: [["venue", room], ["catering", menu]].filter(([, part]) => part).map(([vendor, part]) => ({ vendor, items: part.quote.items })),
-    total: inr(option.totalInr),
-    money: money.join(". "),
+    why: why.slice(0, 3),
+    choices: options.map((o) => ({
+      name: [o.room?.name, o.menu && `${food(o.menu.id, o.menu.name)}${o.menu.extraPlates ? `, ${o.menu.args.plates} plates` : ""}`].filter(Boolean).join(" + "),
+      total: inr(o.totalInr), pick: { roomId: o.room?.id ?? null, tierId: o.menu?.id ?? null, bulk: !!o.menu?.extraPlates },
+    })),
   };
 }

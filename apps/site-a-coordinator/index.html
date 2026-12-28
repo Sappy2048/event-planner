@@ -14,32 +14,79 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
+  <header>
+    <nav id="shelf" class="shelf" aria-label="My events"></nav>
+    <div class="tools">
+      <a id="go-venue" target="_blank" rel="noopener">MetroSpace Venues ↗</a>
+      <a id="go-catering" target="_blank" rel="noopener">Saffron &amp; Spice ↗</a>
+      <button type="button" id="reset">Reset demo</button>
+    </div>
+  </header>
+  <p id="banner" class="banner" role="alert" hidden></p>
+
   <main>
-    <div id="stage" class="stage"></div>
-    <div id="petals" aria-hidden="true"></div>
-    <p id="banner" class="banner" role="alert" hidden></p>
+    <div class="side">
+      <div id="stage" class="stage"></div>
+      <div id="petals" aria-hidden="true"></div>
+      <input id="event-name" class="name" maxlength="60" placeholder="Name your event" aria-label="Event name">
+      <section id="panel" class="panel" aria-label="Your event"></section>
+    </div>
 
-    <section id="say" class="say" tabindex="-1" aria-live="polite"></section>
+    <div id="controls" class="controls">
+      <section>
+        <h2 id="ask-title">Tell it what you're planning</h2>
+        <form id="ask">
+          <label for="prompt" class="unseen">Your request</label>
+          <div class="bar">
+            <textarea id="prompt" rows="1" maxlength="500" required placeholder="Sunday afternoon, 70 people, under ₹45,000"></textarea>
+            <button type="submit" id="send" aria-label="Find a plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+          </div>
+        </form>
+        <div id="presets" class="chips presets"></div>
+        <div id="answer" aria-live="polite"></div>
+      </section>
 
-    <form id="ask">
-      <label for="prompt" id="prompt-label" class="unseen">What should change?</label>
-      <div class="bar">
-        <textarea id="prompt" rows="1" maxlength="500" required></textarea>
-        <button type="submit" id="send" aria-label="Find a plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
-      </div>
-      <div id="presets" class="presets"></div>
-    </form>
+      <section>
+        <h2>When and where</h2>
+        <div id="days" class="days"><input type="date" id="other-day" min="2027-01-15" aria-label="Another day"></div>
+        <div id="timeline" class="timeline"></div>
+        <p class="quiet">Drag your event to a new time or room. Striped hours are closed or kept clear.</p>
+      </section>
+
+      <section>
+        <div class="count"><h2><label for="people">People</label></h2>
+          <button type="button" id="fewer" aria-label="One fewer">−</button><output id="people-count" for="people"></output><button type="button" id="more" aria-label="One more">+</button></div>
+        <input type="range" id="people" min="10" max="120">
+      </section>
+
+      <section>
+        <div class="top"><h2>Room</h2><label class="switch"><input type="checkbox" id="need-venue"> Book a room</label></div>
+        <div id="rooms" class="cards"></div>
+      </section>
+
+      <section>
+        <div class="top"><h2>Food</h2><label class="switch"><input type="checkbox" id="need-catering"> Order food</label></div>
+        <div id="menus" class="cards dishes"></div>
+        <label id="bulk" class="bulk" hidden></label>
+      </section>
+
+      <section>
+        <div class="top"><h2><label for="budget">Budget</label></h2><output id="budget-now" for="budget"></output></div>
+        <input type="range" id="budget" min="15000" max="80000" step="1000">
+        <div id="meter" class="meter" hidden><div><i></i></div><span id="meter-text"></span></div>
+        <button type="button" id="fit" class="link" hidden></button>
+      </section>
+
+      <section>
+        <h2>The bill</h2>
+        <div id="bill"></div>
+      </section>
+    </div>
   </main>
 
-  <nav id="shelf" class="shelf" aria-label="Your events"></nav>
-
   <footer>
-    <div id="vendors" class="vendors"></div>
-    <div class="foot">
-      <p>Demo mode: your words are read by fixed patterns, not AI, and it's always Thursday 14 January, 6 PM.</p>
-      <button type="button" id="live">Live AI</button>
-      <button type="button" id="reset">Start over</button>
-    </div>
+    <p>Demo mode: requests are read by fixed patterns, not AI, and it's always Thursday 14 January, 6 PM.</p>
+    <button type="button" id="live">Live AI</button>
   </footer>
 
   <dialog id="live-dialog" aria-labelledby="live-title">

@@ -117,6 +117,23 @@ test("65 plates rescues a budget that 60 plates misses", async () => {
   assert.deepEqual(shape(plan.options[0]), ["terrace-lounge", "working-buffet", 65, 39400]);
 });
 
+test("a later change to the food keeps the room fee already agreed", async () => {
+  const w = world();
+  await w.commit(await w.plan(preset("tight"), await w.event()));
+  const plan = await w.plan("switch to the buffet", await w.event());
+  const { room, menu } = plan.options[0];
+  assert.deepEqual([room.id, room.quote.totalInr, menu.id], ["terrace-lounge", 18550, "working-buffet"]);
+});
+
+test("a day shows when rooms are taken and when hot food can arrive", async () => {
+  const { sites } = world();
+  const friday = await sites.venue.get_day({ date: "2027-01-15" });
+  assert.deepEqual(friday.rooms.map((r) => r.busy.map((b) => [b.startMin, b.endMin])), [[[1020, 1200]], [[780, 990]], []]);
+  assert.equal(JSON.stringify(friday).includes("FinTech"), false);
+  assert.equal((await sites.catering.get_day({ date: "2027-01-15" })).hotUntilMin, 1230);
+  assert.equal((await sites.catering.get_day({ date: "2027-01-17" })).hotFromMin, 750);
+});
+
 test("vendors refuse malformed input", async () => {
   const { sites } = world();
   const slot = { roomId: "main-hall-b", date: "2027-01-17", startMin: 840, endMin: 1020, headcount: 60 };

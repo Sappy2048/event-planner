@@ -4,7 +4,7 @@ import { mountFaults, keepFresh } from "./shared/vendor-page.js";
 import { api } from "./api-client.js";
 import { createCateringActions } from "./site-actions.js";
 import { POLICIES, TIER_DETAILS } from "./policies.js";
-import { drawDish } from "./dishes.js";
+import { drawDish } from "./shared/dishes.js";
 
 const DATES = ["2027-01-15", "2027-01-16", "2027-01-17"];
 const TIMES = [570, 690, 750, 810, 930, 1050, 1230, 1260];
