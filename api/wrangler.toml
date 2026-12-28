@@ -1,0 +1,12 @@
+name = "event-planner-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Cloudflare Workers KV binding for shared namespaced state.
+# For local development (`wrangler dev`), Wrangler automatically uses a local emulator.
+# Before deploying (`wrangler deploy`), replace the placeholder IDs below with your
+# actual Cloudflare KV namespace IDs from `npx wrangler kv namespace create BOOKINGS_KV`.
+[[kv_namespaces]]
+binding = "BOOKINGS_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID" # e.g. "a1b2c3d4e5f6..."
+preview_id = "REPLACE_WITH_PREVIEW_KV_NAMESPACE_ID" # e.g. "f6e5d4c3b2a1..."
