@@ -17,11 +17,18 @@
   <header>
     <nav id="shelf" class="shelf" aria-label="My events"></nav>
     <div class="tools">
-      <a id="go-venue" target="_blank" rel="noopener">MetroSpace Venues ↗</a>
-      <a id="go-catering" target="_blank" rel="noopener">Saffron &amp; Spice ↗</a>
+      <button type="button" id="sites-button" popovertarget="sites">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.5v4M12 11.5l-5.5 5M12 11.5l5.5 5"/><circle cx="12" cy="5" r="2.75"/><circle cx="5" cy="18" r="2.75"/><circle cx="19" cy="18" r="2.75"/></svg>
+        Connected sites <span id="sites-count" class="count-badge"></span>
+      </button>
       <button type="button" id="reset">Reset demo</button>
     </div>
   </header>
+  <div id="sites" class="sites" popover role="dialog" aria-labelledby="sites-title">
+    <div class="top"><h2 id="sites-title">Connected sites</h2><button type="button" id="sites-check" class="link">Check again</button></div>
+    <p class="quiet">Each site sets its own prices and rules. This planner asks them live.</p>
+    <ul id="sites-list" aria-live="polite"></ul>
+  </div>
   <p id="banner" class="banner" role="alert" hidden></p>
 
   <main>

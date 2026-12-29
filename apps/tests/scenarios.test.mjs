@@ -134,6 +134,13 @@ test("a day shows when rooms are taken and when hot food can arrive", async () =
   assert.equal((await sites.catering.get_day({ date: "2027-01-17" })).hotFromMin, 750);
 });
 
+test("each site introduces itself from its own data", async () => {
+  const { sites } = world();
+  const [venue, catering] = [await sites.venue.get_site_info(), await sites.catering.get_site_info()];
+  assert.deepEqual([venue.name, venue.offers.length], ["MetroSpace Venues", 3]);
+  assert.deepEqual([catering.name, catering.offers.length], ["Saffron & Spice Catering", 3]);
+});
+
 test("vendors refuse malformed input", async () => {
   const { sites } = world();
   const slot = { roomId: "main-hall-b", date: "2027-01-17", startMin: 840, endMin: 1020, headcount: 60 };

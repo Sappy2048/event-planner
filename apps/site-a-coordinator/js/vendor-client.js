@@ -62,5 +62,16 @@ export function createVendorClient(session) {
     }
   }
 
-  return { call, reconnect };
+  /** Ask a site to introduce itself, and time the answer. Never throws. */
+  async function introduce(vendor) {
+    const began = performance.now();
+    try {
+      const info = await call(vendor, "get_site_info", {});
+      return info.ok ? { ...info, up: true, ms: Math.round(performance.now() - began) } : { up: false, reason: info.reason };
+    } catch (error) {
+      return { up: false, reason: error.message };
+    }
+  }
+
+  return { call, reconnect, connect, introduce, vendors: Object.keys(NAMES) };
 }
