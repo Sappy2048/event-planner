@@ -9,6 +9,7 @@ import { createRuntime } from "./runtime-bridge.js";
 import { PRESETS, readName } from "./demo-router.js";
 import { commitPlan, quoteCancellation, commitCancellation } from "./bookings.js";
 import { eventFacts } from "./proposal-parser.js";
+import { mountSites } from "./ui/sites.js";
 import { mountControls } from "./ui/controls.js";
 import { renderPanel } from "./ui/confirmation-card.js";
 import { renderStage, renderShelf, renderAnswer, renderBill, petals } from "./ui/dashboard.js";
@@ -259,8 +260,7 @@ prompt.addEventListener("keydown", (e) => {
 $("#ask").addEventListener("submit", (e) => { e.preventDefault(); submit(prompt.value); });
 $("#presets").replaceChildren(...PRESETS.map((p) => Object.assign(document.createElement("button"), { type: "button", textContent: p.label, onclick: () => on.preset(p) })));
 $("#live").addEventListener("click", () => $("#live-dialog").showModal());
-$("#go-venue").href = links.venue;
-$("#go-catering").href = links.catering;
+const checkSites = mountSites({ client: vendors, links, isBusy: () => !!store.get().busy, onBack: async () => { await loadEvents(); on.reprice(); } });
 
 async function start() {
   await loadEvents();
@@ -273,6 +273,7 @@ $("#reset").addEventListener("click", () => work("resetting", async () => {
   prompt.value = "";
   store.set({ drafts: {}, answer: null, cancelling: null });
   await start();
+  checkSites();
 }));
 // Someone may have booked on a vendor's own site in another tab.
 document.addEventListener("visibilitychange", async () => {

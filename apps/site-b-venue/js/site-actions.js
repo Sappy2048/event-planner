@@ -53,6 +53,15 @@ export function createVenueActions({ api, getFaults = () => NO_FAULTS }) {
   }
 
   const reads = {
+    /** How this site introduces itself to a site that connects to it. */
+    async get_site_info() {
+      const { rooms } = await api.getState();
+      return {
+        ok: true, name: "MetroSpace Venues", about: "Event rooms in one building", icon: "/icon.svg",
+        offers: rooms.map((r) => r.name),
+        can: ["Check which rooms are free", "Give a price", "Book, move or cancel a room"],
+      };
+    },
     async check_availability({ ignoreBookingId, ...args }) {
       const problem = badInput(args);
       if (problem) return no(problem);

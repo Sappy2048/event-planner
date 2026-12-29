@@ -49,6 +49,15 @@ export function createCateringActions({ api, getFaults = () => NO_FAULTS }) {
   }
 
   const reads = {
+    /** How this site introduces itself to a site that connects to it. */
+    async get_site_info() {
+      const { tiers } = await api.getState();
+      return {
+        ok: true, name: "Saffron & Spice Catering", about: "Food for events, priced by the plate", icon: "/icon.svg",
+        offers: tiers.map((t) => t.name),
+        can: ["Check which menus can be delivered", "Give a price", "Order, change or cancel food"],
+      };
+    },
     /** serveMin is when guests eat. Hot menus are delivered 30 minutes earlier. */
     async check_menu_availability({ date, serveMin, plates }) {
       const problem = badInput({ date, deliveryMin: serveMin, plates });
