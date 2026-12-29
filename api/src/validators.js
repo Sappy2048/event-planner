@@ -12,8 +12,8 @@ const SUNDAY_HOT_SETUP_OPEN_MIN = 750; // 12:30 PM
 const FRIDAY_HOT_SETUP_CUTOFF_MIN = 1230; // 8:30 PM
 
 /**
- * Parse a "YYYY-MM-DD" string safely in UTC and return the day of week
- * (0 = Sunday, 1 = Monday, ..., 5 = Friday, 6 = Saturday), or null if invalid.
+ * Verify a "YYYY-MM-DD" string represents a real calendar date and return its
+ * UTC day of week (0 = Sunday, ..., 6 = Saturday), or null if invalid.
  */
 function getUtcDayOfWeek(dateStr) {
   if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -31,13 +31,29 @@ function getUtcDayOfWeek(dateStr) {
   return dt.getUTCDay();
 }
 
+function isValidMinute(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 1440;
+}
+
+function isPositiveInteger(value) {
+  return Number.isInteger(value) && value > 0;
+}
+
+function formatClock(min) {
+  const hour = Math.floor(min / 60) % 24;
+  const suffix = hour < 12 ? "AM" : "PM";
+  const displayHour = hour % 12 || 12;
+  const displayMin = String(min % 60).padStart(2, "0");
+  return `${displayHour}:${displayMin} ${suffix}`;
+}
+
 function fail(error, message) {
   return { ok: false, error, message };
 }
 
 /**
- * Validate a venue booking draft against room capacity and existing confirmed
- * bookings (with a 60-minute setup/teardown buffer).
+ * Validate a venue booking draft against input format rules, room capacity,
+ * and existing confirmed bookings (with a 60-minute setup/teardown buffer).
  *
  * @param {object} state - Venue namespace state ({ rooms, bookings })
  * @param {object} draft - Candidate booking fields
@@ -49,22 +65,32 @@ export function validateVenueBooking(state, draft, ignoreBookingId = null) {
     return fail("INVALID_ROOM", `Room "${draft.roomId}" does not exist.`);
   }
 
-  if (
-    typeof draft.startMin !== "number" ||
-    typeof draft.endMin !== "number" ||
-    draft.startMin >= draft.endMin
-  ) {
-    return fail("INVALID_TIME_RANGE", "startMin must be strictly less than endMin.");
+  if (getUtcDayOfWeek(draft.date) === null) {
+    return fail("INVALID_DATE", "Please provide a valid date in YYYY-MM-DD format.");
   }
 
-  if (typeof draft.headcount !== "number" || draft.headcount <= 0) {
-    return fail("INVALID_HEADCOUNT", "headcount must be a positive number.");
+  if (
+    !isValidMinute(draft.startMin) ||
+    !isValidMinute(draft.endMin) ||
+    draft.startMin >= draft.endMin
+  ) {
+    return fail(
+      "INVALID_TIME_RANGE",
+      "Please provide valid whole-minute start and end times within the day, with start before end."
+    );
+  }
+
+  if (!isPositiveInteger(draft.headcount)) {
+    return fail(
+      "INVALID_HEADCOUNT",
+      "Headcount must be a whole number greater than 0."
+    );
   }
 
   if (draft.headcount > room.maxGuests) {
     return fail(
       "CAPACITY_EXCEEDED",
-      `${room.name} accommodates at most ${room.maxGuests} guests (requested ${draft.headcount}).`
+      `${room.name} holds at most ${room.maxGuests} guests (requested ${draft.headcount}).`
     );
   }
 
@@ -80,7 +106,7 @@ export function validateVenueBooking(state, draft, ignoreBookingId = null) {
     if (conflicts) {
       return fail(
         "SLOT_BUFFER_CONFLICT",
-        `${room.name} on ${draft.date} conflicts with ${b.id} (${b.startMin}–${b.endMin} min) including the ${BUFFER_MINUTES}-minute setup/teardown buffer.`
+        `${room.name} on ${draft.date} conflicts with ${b.id} (${formatClock(b.startMin)}–${formatClock(b.endMin)}), which needs a ${BUFFER_MINUTES}-minute setup and teardown buffer.`
       );
     }
   }
@@ -89,8 +115,8 @@ export function validateVenueBooking(state, draft, ignoreBookingId = null) {
 }
 
 /**
- * Validate a catering order draft against tier minimums and day-of-week
- * delivery windows for tiers that require hot setup.
+ * Validate a catering order draft against input format rules, tier minimums,
+ * and day-of-week delivery windows for tiers that require hot setup.
  *
  * @param {object} state - Catering namespace state ({ tiers, orders })
  * @param {object} draft - Candidate order fields
@@ -101,20 +127,30 @@ export function validateCateringOrder(state, draft) {
     return fail("INVALID_TIER", `Catering tier "${draft.tierId}" does not exist.`);
   }
 
-  if (typeof draft.plates !== "number" || draft.plates <= 0) {
-    return fail("INVALID_PLATES", "plates must be a positive number.");
+  const dayOfWeek = getUtcDayOfWeek(draft.date);
+  if (dayOfWeek === null) {
+    return fail("INVALID_DATE", "Please provide a valid date in YYYY-MM-DD format.");
+  }
+
+  if (!isValidMinute(draft.deliveryMin)) {
+    return fail(
+      "INVALID_DELIVERY_TIME",
+      "Please provide a valid whole-minute delivery time within the day."
+    );
+  }
+
+  if (!isPositiveInteger(draft.plates)) {
+    return fail(
+      "INVALID_PLATES",
+      "Plate count must be a whole number greater than 0."
+    );
   }
 
   if (draft.plates < tier.minPlates) {
     return fail(
       "BELOW_MIN_PLATES",
-      `${tier.name} requires a minimum of ${tier.minPlates} plates (requested ${draft.plates}).`
+      `${tier.name} requires at least ${tier.minPlates} plates (requested ${draft.plates}).`
     );
-  }
-
-  const dayOfWeek = getUtcDayOfWeek(draft.date);
-  if (dayOfWeek === null) {
-    return fail("INVALID_DATE", `Date "${draft.date}" must be a valid YYYY-MM-DD string.`);
   }
 
   if (tier.hotSetupRequired) {
@@ -122,7 +158,7 @@ export function validateCateringOrder(state, draft) {
     if (dayOfWeek === 0 && draft.deliveryMin < SUNDAY_HOT_SETUP_OPEN_MIN) {
       return fail(
         "SUNDAY_WINDOW_VIOLATION",
-        `${tier.name} requires hot setup and cannot be delivered before 12:30 PM (${SUNDAY_HOT_SETUP_OPEN_MIN} min) on Sundays.`
+        `${tier.name} requires hot setup and cannot be delivered before 12:30 PM on Sundays.`
       );
     }
 
@@ -130,7 +166,7 @@ export function validateCateringOrder(state, draft) {
     if (dayOfWeek === 5 && draft.deliveryMin > FRIDAY_HOT_SETUP_CUTOFF_MIN) {
       return fail(
         "FRIDAY_CUTOFF_VIOLATION",
-        `${tier.name} requires hot setup and cannot be delivered after 8:30 PM (${FRIDAY_HOT_SETUP_CUTOFF_MIN} min) on Fridays.`
+        `${tier.name} requires hot setup and cannot be delivered after 8:30 PM on Fridays.`
       );
     }
   }
