@@ -2,74 +2,89 @@
 
 Reference log of what has been built so far for the **Multi-Vendor Event Scheduler & Rescheduler** (Cognizant Open Agentic Web Challenge, MVP Profile 0.3).
 
-## Current Scope
-Building **only** the `api/` directory first: a lightweight Cloudflare Worker backed by Workers KV with logical isolation for three namespaces (`venue`, `catering`, `coord`).
-- Plain ES Modules JavaScript (Node.js 22+) with **zero runtime dependencies**.
-- `seed.js` and `validators.js` will be 100% pure JavaScript (no Cloudflare/HTTP imports).
-- `apps/` and `packages/` are **not** scaffolded yet.
+## Current Status
+- **`api/` (Shared KV State Layer):** Complete and verified (`6 / 6` unit tests passing in `api/test/validators.test.js`, committed on `main` at `b26b177`).
+- **`apps/` (Three Standalone Frontend Sites):** Present and **already wired** to `api/` (`13 / 13` scenario tests passing via `node --test "apps/tests/*.test.mjs"`).
+- **`scripts/` (Local Dev & Sync):** Present (`dev.mjs` and `sync-shared.mjs`).
+- **Not built yet:** Agent networks (`network.hocon`, manifests, `runtime/`), Live AI mode, and the cost meter (`site-a-coordinator/js/runtime-bridge.js` is the hook point).
 
-## File Status
+## Repository Layout
 
 ```text
 event-planner/
-├── PROGRESS.md              # [Done] This reference log
-└── api/
-    ├── package.json         # [Done]
-    ├── wrangler.toml        # [Done]
-    ├── src/
-    │   ├── seed.js          # [Done]
-    │   ├── validators.js    # [Done]
-    │   └── index.js         # [Done]
-    └── test/
-        └── validators.test.js # [Pending]
+├── PROGRESS.md                        # [Done] This reference log
+├── api/
+│   ├── package.json                   # [Done] ES Modules, wrangler devDep, zero runtime deps
+│   ├── wrangler.toml                  # [Done] BOOKINGS_KV binding (placeholder IDs)
+│   ├── src/
+│   │   ├── seed.js                    # [Done] Pure seed factories (venue, catering, coord)
+│   │   ├── validators.js              # [Done] Pure domain validators
+│   │   └── index.js                   # [Done] Cloudflare Worker fetch handler
+│   └── test/
+│       └── validators.test.js         # [Done] 6/6 passing (node:test)
+├── apps/
+│   ├── README.md                      # Site overview and run commands
+│   ├── shared/                        # Shared UI, config, API client, mock bridge
+│   │   ├── config.js                  # Origins (8001–8003, api: 8787), ?mock=1, session
+│   │   ├── state-api.js               # 5-call client wrapping GET/POST/PATCH/DELETE/reset
+│   │   └── local-api.js               # Runs api/src/index.js in memory for dev & ?mock=1
+│   ├── site-a-coordinator/            # Coordinator dashboard (http://localhost:8001, ns: coord)
+│   ├── site-b-venue/                  # MetroSpace Venues (http://localhost:8002, ns: venue)
+│   ├── site-c-catering/               # Saffron & Spice Catering (http://localhost:8003, ns: catering)
+│   └── tests/
+│       └── scenarios.test.mjs         # [Done] 13/13 passing
+└── scripts/
+    ├── dev.mjs                        # Runs sites on 8001–8003 + optional in-memory API on 8787
+    └── sync-shared.mjs                # Copies apps/shared/ & api/src/ into each site's js/shared/
 ```
 
-## Completed Steps
+## Completed Components
 
-### Step 1: Project & Worker Configuration
-- **`api/package.json`**
-  - Configured as ES Modules (`"type": "module"`).
+### Backend (`api/`)
+- **Project & Worker config** (`api/package.json`, `api/wrangler.toml`):
+  - `"type": "module"`, zero runtime dependencies, devDependency on `wrangler` (`^4.0.0`).
   - Scripts: `dev` (`wrangler dev`), `test` (`node --test`), `deploy` (`wrangler deploy`).
-  - Only devDependency: `wrangler` (`^4.0.0`). Zero runtime dependencies.
-- **`api/wrangler.toml`**
-  - Worker name: `event-planner-api`.
-  - Entry point: `main = "src/index.js"`.
-  - `compatibility_date = "2026-01-01"`.
-  - KV namespace binding: `BOOKINGS_KV` with placeholder `id` and `preview_id` for deployment (local `wrangler dev` uses an emulator automatically).
+  - `compatibility_date = "2026-01-01"`, KV namespace binding `BOOKINGS_KV` (placeholder IDs for deploy; local emulator works out of the box).
+- **Pure seed factories** (`api/src/seed.js`):
+  - `createVenueSeed()`, `createCateringSeed()`, `createCoordSeed()` return fresh deep objects on every call.
+  - Time convention: `YYYY-MM-DD` dates and minutes-from-midnight integers (`startMin`, `endMin`, `deliveryMin`).
+  - Venue: 3 rooms (`studio-a`, `main-hall-b`, `terrace-lounge`), 3 confirmed bookings (`VEN-101` Sat `2027-01-16`, `VEN-102` & `VEN-103` Fri `2027-01-15`).
+  - Catering: 3 tiers (`snack-box`, `working-buffet`, `premium-plated`), 1 confirmed order (`CAT-101` Sat `2027-01-16`).
+  - Coord: 1 confirmed event (`EVT-101` linked to `VEN-101` & `CAT-101`).
+- **Pure validators** (`api/src/validators.js`):
+  - `validateVenueBooking(state, draft, ignoreBookingId = null)`: checks room, time range, headcount, `CAPACITY_EXCEEDED`, and 60-minute buffer (`SLOT_BUFFER_CONFLICT`).
+  - `validateCateringOrder(state, draft)`: checks tier, plates, `BELOW_MIN_PLATES`, UTC-safe day-of-week, and `hotSetupRequired` windows (`SUNDAY_WINDOW_VIOLATION` before `750`, `FRIDAY_CUTOFF_VIOLATION` after `1230`).
+- **Cloudflare Worker handler** (`api/src/index.js`):
+  - CORS reflecting `Origin` for `http://localhost:*`, `http://127.0.0.1:*`, `https://*.pages.dev`, and `ALLOWED_ORIGINS`. `OPTIONS` preflight returns `204`. Allows `Content-Type` and `X-Demo-Session`.
+  - Session scoping via `X-Demo-Session` (default `"default"`, sanitized) keyed as `${session}:ns:${ns}` with lazy seeding on first read/write.
+  - Routes: `GET /state/:ns`, `POST /book/:ns` (with `idempotencyKey`), `PATCH /book/:ns/:id`, `DELETE /book/:ns/:id` (soft-delete to `CANCELLED`), `POST /reset` (parallel reset of all 3 namespaces).
+- **Unit tests** (`api/test/validators.test.js`):
+  - `npm test` inside `api/` → **6 / 6 passed** (`node:test` + `node:assert/strict`).
 
-### Step 2: Pure Seed Factories (`api/src/seed.js`)
-- Zero Cloudflare/HTTP imports; each factory returns a fresh deep object on every call.
-- Time convention: `YYYY-MM-DD` dates and minutes-from-midnight integers (`startMin`, `endMin`, `deliveryMin`).
-- **`createVenueSeed()`**:
-  - 3 rooms: `studio-a` (50, ₹17,000), `main-hall-b` (100, ₹18,000), `terrace-lounge` (75, ₹14,500).
-  - 3 `CONFIRMED` bookings: `VEN-101` (Sat `2027-01-16`, `studio-a`, `840`–`1020`), `VEN-102` (Fri `2027-01-15`, `main-hall-b`, `780`–`990`), `VEN-103` (Fri `2027-01-15`, `studio-a`, `1020`–`1200`).
-- **`createCateringSeed()`**:
-  - 3 tiers: `snack-box` (₹300, min 25, cold), `working-buffet` (₹450 / ₹360 at 65+, min 40, hot setup), `premium-plated` (₹680, min 30, hot setup).
-  - 1 `CONFIRMED` order: `CAT-101` (Sat `2027-01-16`, `working-buffet`, delivery `810`, 40 plates, ₹18,000).
-- **`createCoordSeed()`**:
-  - 1 `CONFIRMED` event: `EVT-101` (Sat `2027-01-16`, `840`–`1020`, 40 guests, ₹35,000, linked to `VEN-101` & `CAT-101`).
+### Frontend Wiring (`apps/` + `scripts/`)
+- **Shared client (`apps/shared/state-api.js`)**: All three sites call the exact 5 Worker endpoints via `createStateApi({ ns, session, baseUrl, useMock })`, sending `Content-Type: application/json` and `X-Demo-Session`. Maps `4xx` responses to `ApiRefusal(code, message)`.
+- **Per-site API clients**:
+  - `site-a-coordinator/js/api-client.js` → `ns: "coord"` (vendor mutations go through vendor actions / `demo-bridge.html`, never directly).
+  - `site-b-venue/js/api-client.js` → `ns: "venue"`.
+  - `site-c-catering/js/api-client.js` → `ns: "catering"`.
+- **Single source of truth (`scripts/sync-shared.mjs`)**: Copies `apps/shared/*` and `api/src/{seed.js,validators.js,index.js}` (renamed to `worker.js` with a generated header comment) into each site's `js/shared/`. Always edit originals, never the copies.
+- **Scenario tests (`apps/tests/scenarios.test.mjs`)**: `node --test "apps/tests/*.test.mjs"` → **13 / 13 passed**.
 
-### Step 3: Pure Domain Validators (`api/src/validators.js`)
-- Zero Cloudflare/HTTP imports; returns `{ ok: true }` or `{ ok: false, error, message }`.
-- **`validateVenueBooking(state, draft, ignoreBookingId = null)`**:
-  - Checks room existence (`INVALID_ROOM`), `startMin < endMin` (`INVALID_TIME_RANGE`), `headcount > 0` (`INVALID_HEADCOUNT`).
-  - Enforces room capacity (`CAPACITY_EXCEEDED`).
-  - Enforces a 60-minute setup/teardown buffer against `CONFIRMED` bookings in the same room & date, skipping `ignoreBookingId` (`SLOT_BUFFER_CONFLICT`).
-- **`validateCateringOrder(state, draft)`**:
-  - Checks tier existence (`INVALID_TIER`), `plates > 0` (`INVALID_PLATES`), and `plates >= tier.minPlates` (`BELOW_MIN_PLATES`).
-  - Uses UTC-safe `YYYY-MM-DD` day-of-week parsing (`INVALID_DATE` if malformed).
-  - For `hotSetupRequired` tiers: rejects Sunday deliveries before `750` (12:30 PM) with `SUNDAY_WINDOW_VIOLATION`, and Friday deliveries after `1230` (8:30 PM) with `FRIDAY_CUTOFF_VIOLATION`.
+## Local Run Commands
+```bash
+# Fast local run (sites on 8001–8003 + api/src on 8787 in memory)
+node scripts/dev.mjs
 
-### Step 4: Cloudflare Worker Handler (`api/src/index.js`)
-- **CORS middleware**: Reflects `Origin` for `http://localhost:*`, `http://127.0.0.1:*`, `https://*.pages.dev`, and any entries in `ALLOWED_ORIGINS`. Responds to `OPTIONS` preflight with `204`. Allows `Content-Type` and `X-Demo-Session`.
-- **Session scoping**: Reads `X-Demo-Session` (default `"default"`, sanitized to alphanumeric and hyphens) and keys KV as `${session}:ns:${ns}`.
-- **Lazy seeding**: Initializes missing KV keys on first read or mutation using `seed.js` factories.
-- **Routes** (for `:ns` in `venue`, `catering`, `coord`):
-  - `GET /state/:ns` → `200` with namespace JSON.
-  - `POST /book/:ns` → Idempotency check (`200` on duplicate `idempotencyKey`), validation (`409` on failure), sequential ID (`VEN-xxx`, `CAT-xxx`, `EVT-xxx`), persists with `status: "CONFIRMED"`, returns `201`.
-  - `PATCH /book/:ns/:id` → Merges updates, validates (`ignoreBookingId = id` for `venue`), `404` if missing, `409` on validation failure, returns `200`.
-  - `DELETE /book/:ns/:id` → Soft-deletes by setting `status: "CANCELLED"`, returns `200`.
-  - `POST /reset` → Resets all three namespaces for the session in parallel (`Promise.all`), returns `200` with `{ reset: true, session }`.
+# With Wrangler's local KV emulator
+cd api && npx wrangler dev          # Terminal 1
+node scripts/dev.mjs --no-api       # Terminal 2
 
-## Next Steps
-1. **Step 5:** Create `api/test/validators.test.js` using `node:test` and `node:assert/strict`, then run `npm test` inside `api/`.
+# Tests
+cd api && npm test                  # 6/6 validator unit tests
+node --test "apps/tests/*.test.mjs" # 13/13 scenario tests
+```
+
+## Remaining Before Deployment / Next Phase
+1. Replace placeholder KV IDs in `api/wrangler.toml` (`REPLACE_WITH_KV_NAMESPACE_ID`, `REPLACE_WITH_PREVIEW_KV_NAMESPACE_ID`).
+2. Replace `REPLACE-ME` production origins in `apps/shared/config.js`, then run `node scripts/sync-shared.mjs`.
+3. Build the agent networks (`network.hocon`, manifests, `runtime/`), Live AI mode, and cost meter (connecting at `apps/site-a-coordinator/js/runtime-bridge.js`).
